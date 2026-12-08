@@ -10,7 +10,13 @@ import asyncio
 import datetime as dt
 
 import pytest
+from textual.content import Content
 from textual.widgets import Digits, ProgressBar, Static
+
+
+def plain(markup: str) -> str:
+    """What a user actually sees for a markup string (tags applied, escapes removed)."""
+    return Content.from_markup(str(markup)).plain
 
 from app.db import open_database
 from app.repository import TimerRepository
@@ -77,7 +83,7 @@ def digits(app) -> str:
 
 
 def status(app) -> str:
-    return str(app.query_one("#status", Static).content)
+    return plain(app.query_one("#status", Static).content)
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -128,6 +134,22 @@ def test_new_timer_dialog_starts_and_persists(svc):
     current = svc.current()
     assert current.name == "write" and current.tags == ["deep", "work"]
     assert current.planned_duration == dt.timedelta(minutes=50)
+
+
+def test_view_keeps_updating_while_dialog_is_open(svc, clock):
+    """The ticking view and DB re-sync keep working while the new-timer dialog is up."""
+    async def scenario(app, pilot):
+        await pilot.press("n")
+        assert isinstance(app.screen, NewTimerScreen)
+        await pilot.pause(0.6)  # let real tick intervals fire with the modal up
+        app.refresh_view()
+        app.sync()
+        svc.start("from cli", minutes=5)  # another shell starts a timer meanwhile
+        app.sync()
+        assert digits(app) == "05:00"
+        assert isinstance(app.screen, NewTimerScreen)
+
+    drive(RecordingApp(svc), scenario)
 
 
 def test_dialog_cancel_and_bad_minutes(svc):
@@ -244,3 +266,92 @@ def test_quit_leaves_timer_running(svc):
 
     drive(RecordingApp(svc), scenario)
     assert svc.current().state is TimerState.RUNNING
+
+
+# ---------------------------------------------------------------- today panel
+
+@pytest.fixture
+def utc_local_time(monkeypatch):
+    """Local time = UTC so day boundaries and HH:MM are deterministic."""
+    import time
+
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def today(app) -> str:
+    return plain(app.query_one("#today", Static).content)
+
+
+def test_today_text_helper(clock):
+    from app.tui import today_text
+
+    assert "nothing logged yet" in plain(today_text([]))
+    timers = []
+    for i in range(8):
+        t = Timer(name=f"t{i}", clock=clock)
+        t.start(); clock.advance(minutes=10); t.stop()
+        timers.append(t)
+    text = plain(today_text(timers, rows=6))
+    assert "8 timers" in text and "total 1:20:00" in text
+    assert "… 2 earlier" in text
+    assert "t0" not in text and "t1" not in text and "t7" in text
+
+
+def test_today_panel_lists_and_totals_today_only(svc, clock, utc_local_time):
+    clock.now = T0 - dt.timedelta(days=1)
+    svc.start("yesterday"); clock.advance(minutes=25); svc.stop()
+    clock.now = T0
+    svc.start("first", tags=["work"]); clock.advance(minutes=25); svc.stop()
+    clock.advance(minutes=5)
+    svc.start("second")
+
+    async def scenario(app, pilot):
+        clock.advance(minutes=10)
+        app.refresh_view()
+        text = today(app)
+        assert "2 timers" in text and "total 35:00" in text
+        assert "09:00-09:25     25:00  first  #work" in text
+        assert "09:30-now       10:00  second  [running]" in text
+        assert "yesterday" not in text
+
+        clock.advance(minutes=5)  # running timer ticks in the panel without a DB re-read
+        app.refresh_view()
+        assert "total 40:00" in today(app)
+
+        await pilot.press("s")  # stopping reloads the panel immediately
+        assert "09:30-09:45     15:00  second" in today(app)
+        assert "[running]" not in today(app)
+
+    drive(RecordingApp(svc), scenario)
+
+
+def test_today_panel_updates_after_start_and_toggle_key(svc, clock, utc_local_time):
+    async def scenario(app, pilot):
+        assert "nothing logged yet" in today(app)
+        await pilot.press("n")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "1 timer " in today(app) and "focus  [running]" in today(app)
+
+        panel = app.query_one("#today", Static)
+        await pilot.press("l")
+        assert not panel.display
+        await pilot.press("l")
+        assert panel.display
+
+    drive(RecordingApp(svc), scenario)
+
+
+def test_markup_in_names_is_shown_literally(svc, clock, utc_local_time):
+    svc.start("fix [bold]parser[/bold]", tags=["[x]"])
+
+    async def scenario(app, pilot):
+        assert "fix [bold]parser[/bold]" in status(app)
+        assert "fix [bold]parser[/bold]" in today(app)
+        assert "#[x]" in today(app)
+
+    drive(RecordingApp(svc), scenario)

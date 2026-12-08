@@ -45,6 +45,18 @@ class TimerService:
     def log(self, start: dt.datetime, end: dt.datetime) -> list[Timer]:
         return self.repo.list_between(start, end)
 
+    def day_bounds(self, first: dt.date | None = None, days: int = 1) -> tuple[dt.datetime, dt.datetime]:
+        """[start, end) of `days` local days beginning at `first` (default: today, per the clock)."""
+        now_local = self.repo.clock().astimezone()
+        first = first or now_local.date()
+        tz = now_local.tzinfo
+        start = dt.datetime.combine(first, dt.time(), tz)
+        return start, dt.datetime.combine(first + dt.timedelta(days=days), dt.time(), tz)
+
+    def today(self) -> list[Timer]:
+        """Timers that ran at any point during the current local day."""
+        return self.log(*self.day_bounds())
+
     def tags(self) -> list[str]:
         return self.repo.list_tags()
 

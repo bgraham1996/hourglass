@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import math
 import sys
 from collections.abc import Callable
 from typing import TextIO
@@ -36,6 +37,11 @@ def fmt_duration(value: dt.timedelta) -> str:
     return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes:02d}:{seconds:02d}"
 
 
+def fmt_remaining(value: dt.timedelta) -> str:
+    """Remaining time rounded *up* to the second, like a countdown (25:00 right after start)."""
+    return fmt_duration(dt.timedelta(seconds=math.ceil(value.total_seconds())))
+
+
 def fmt_local(value: dt.datetime | None) -> str:
     return "-" if value is None else value.astimezone().strftime("%H:%M")
 
@@ -47,7 +53,7 @@ def describe(timer: Timer) -> str:
             over = timer.elapsed - timer.planned_duration
             parts.append(f"OVER by {fmt_duration(over)} (planned {fmt_duration(timer.planned_duration)})")
         else:
-            parts.append(f"remaining {fmt_duration(timer.remaining)}")
+            parts.append(f"remaining {fmt_remaining(timer.remaining)}")
     if timer.tags:
         parts.append("#" + " #".join(timer.tags))
     parts.append(f"id {str(timer.id)[:8]}")
@@ -80,9 +86,19 @@ def cmd_status(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     return 0
 
 
+def log_line(t: Timer) -> str:
+    """One timer as a log row: `09:00-09:25     25:00  name  #tags  [state]`.
+
+    A timer that hasn't ended shows `09:30-now  ` so the columns stay aligned.
+    """
+    tags = ("  #" + " #".join(t.tags)) if t.tags else ""
+    state = "" if t.state is TimerState.DONE else f"  [{t.state}]"
+    end = fmt_local(t.ended_at) if t.ended_at else "now"
+    return (f"{fmt_local(t.started_at)}-{end:<5}  "
+            f"{fmt_duration(t.elapsed):>8}  {t.name}{tags}{state}")
+
+
 def cmd_log(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
-    now_local = svc.repo.clock().astimezone()  # days are local days
-    tz = now_local.tzinfo
     if args.date:
         try:
             first = dt.date.fromisoformat(args.date)
@@ -91,9 +107,8 @@ def cmd_log(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
         days = 1
     else:
         days = args.days
-        first = now_local.date() - dt.timedelta(days=days - 1)
-    start = dt.datetime.combine(first, dt.time(), tz)
-    end = dt.datetime.combine(first + dt.timedelta(days=days), dt.time(), tz)
+        first = svc.repo.clock().astimezone().date() - dt.timedelta(days=days - 1)
+    start, end = svc.day_bounds(first, days)  # days are local days
 
     timers = svc.log(start, end)
     label = first.isoformat() if days == 1 else f"{first.isoformat()} → {(first + dt.timedelta(days=days - 1)).isoformat()}"
@@ -105,13 +120,7 @@ def cmd_log(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     total = dt.timedelta()
     for t in timers:
         total += t.elapsed
-        tags = ("  #" + " #".join(t.tags)) if t.tags else ""
-        state = "" if t.state is TimerState.DONE else f"  [{t.state}]"
-        print(
-            f"  {fmt_local(t.started_at)}-{fmt_local(t.ended_at)}  "
-            f"{fmt_duration(t.elapsed):>8}  {t.name}{tags}{state}",
-            file=out,
-        )
+        print(f"  {log_line(t)}", file=out)
     print(f"  total {fmt_duration(total)} across {len(timers)} timer(s)", file=out)
     return 0
 

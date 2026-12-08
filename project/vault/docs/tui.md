@@ -15,12 +15,17 @@ uv run -m app tui              # or: tui --no-notify
 Shows the active timer as a big countdown with its name, state, plan, elapsed time and tags,
 plus a progress bar against the plan. Open-ended timers count up instead.
 
+Below it, the **Today** panel lists the timers that ran during the current local day (the 6 most
+recent, with "… N earlier" if there are more), and the day's total. The running timer's row and
+the total tick live; a running row shows `09:30-now`.
+
 ## Keys
 
 | Key | Action |
 |---|---|
 | `space` / `p` | Pause / resume |
 | `s` | Stop the timer |
+| `l` | Show / hide the Today panel |
 | `n` | New timer — dialog for name, minutes (0 = open-ended) and comma-separated tags; `enter` starts, `esc` cancels |
 | `q` | Quit — **the timer keeps running** in the database |
 | `ctrl+p` | Textual command palette (themes etc.) |

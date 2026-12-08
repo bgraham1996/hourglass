@@ -117,7 +117,7 @@ def test_log_for_today_and_specific_date(run, clock):
     assert code == 0
     assert "timers for 2026-12-08" in out
     assert "09:00-09:25     25:00  first  #work" in out
-    assert "09:30--     10:00  second  [running]" in out
+    assert "09:30-now       10:00  second  [running]" in out
     assert "total 35:00 across 2 timer(s)" in out
 
     assert run("log", "--date", "2026-12-07")[1] == "no timers for 2026-12-07\n"
@@ -154,3 +154,11 @@ def test_module_entry_point_runs_outside_pytest(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "no active timer\n"
+
+
+def test_remaining_rounds_up_like_a_countdown(run, clock):
+    run("start", "x", "-m", "50")
+    clock.advance(seconds=0.4)
+    assert "remaining 50:00" in run("status")[1]
+    clock.advance(seconds=1)
+    assert "remaining 49:59" in run("status")[1]
