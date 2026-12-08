@@ -1,12 +1,44 @@
+---
+type: doc
+tags: [overview]
+---
+
 # Overview
 
-a pomadoro like cli and tui
+*hourglass: a pomodoro-style timer with a CLI and a live TUI.*
 
 ## Purpose
 
-*One paragraph: what problem does this project solve, for whom?*
+hourglass is for working in focused, timed blocks without leaving the terminal. You start a timer
+for what you're working on (25 minutes by default), pause it when you're interrupted, and stop it
+when you're done. Everything is recorded, so at the end of the day you can see what you actually
+spent time on. It's a personal tool: one user, one machine, data in a local SQLite file.
+
+## Features
+
+- **Timed sessions:** a planned length (default 25 min), or open-ended (`-m 0`). Overruns
+  are shown as "OVER by …" rather than stopping the timer.
+- **Pause/resume:** paused time never counts toward elapsed time.
+- **Tags:** label timers (`-t work -t writing`), list them with `tags`.
+- **Log:** `log` shows what ran today, on a given date or over the last N days, with totals.
+- **Live TUI:** big countdown, progress bar, today's log panel, keyboard controls.
+- **Alerts:** in the TUI, a terminal bell, a pop-up message and a desktop notification (macOS and
+  Linux) when time's up.
+- **Persistent and shared:** a timer started in one terminal can be paused from another. Quitting
+  the TUI doesn't stop it.
+
+Only one timer is active at a time.
+
+## Guides
+
+- [[docs/cli|CLI]]: every command and option
+- [[docs/tui|TUI]]: the live view and its keys
+- Install and quick start: `README.md` at the repo root
+
+For engineers: [[architecture]] explains how it works under the hood, and [[db-layer]] covers the
+persistence design.
 
 ## Docs vs. wiki
 
-- **`docs/`** (here) — feature-facing: what the project does and how to use it.
-- **`wiki/`** — engineering-facing: architecture, decisions, dev process.
+- **`docs/`** (here): feature-facing, covering what the project does and how to use it.
+- **`wiki/`**: engineering-facing, covering architecture, decisions and dev process.

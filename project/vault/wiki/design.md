@@ -8,6 +8,9 @@ tags: [design, architecture]
 
 *Engineering-facing design notes for hourglass: architecture, decisions, process.*
 
+For how the **built** code works now (layers, runtime flow, data model, schema, with diagrams), see
+[[architecture]]. This page holds decisions and intent.
+
 ## Project-management vault
 
 Dev items are notes carrying `FileType: 🚥 Dev Item` frontmatter (create with the `dev-item`

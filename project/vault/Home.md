@@ -9,6 +9,7 @@ Map of content for **hourglass**'s vault — its project-management and document
   - [[docs/cli|CLI]] — command-line usage (`uv run -m app …`)
   - [[docs/tui|TUI]] — live timer view (`uv run -m app tui`)
 - `wiki/design.md` — architecture & decisions (engineering-facing)
+  - [[architecture]] — how it works under the hood, with diagrams
   - [[db-layer]] — DB layer design (SQLite now, Postgres later)
 - `notes/todo.md` — the live working list
 
@@ -19,6 +20,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-08 — Project docs written: README, [[docs/overview|overview]], [[architecture]]
 - 2026-12-08 — Textual TUI first pass ([[docs/tui|TUI]])
 - 2026-12-08 — CLI wired to the db layer ([[docs/cli|CLI]]); TUI still to do
 - 2026-12-08 — DB layer cycle 1 built (SQLite): protocol, migrations + schema, `TimerRepository` ([[db-layer]])

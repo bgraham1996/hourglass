@@ -1,8 +1,92 @@
 # hourglass
 
-a pomadoro like cli and tui
+A pomodoro-style timer for the terminal: a quick **CLI** for starting, pausing and stopping
+timers, and a live **TUI** with a big countdown, progress bar, today's log and a desktop
+notification when time's up. Timers are saved to a local SQLite database, so they survive
+restarts and the CLI and TUI stay in step.
+
+```text
+$ uv run -m app start "write report" -m 50 -t work
+started  write report [running] · elapsed 00:00 · remaining 50:00 · #work · id c636d4d1
+```
+
+## Install
+
+Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
+git clone <this repo> hourglass && cd hourglass
 uv sync
-uv run main.py doctor
 ```
+
+Optional: run it from anywhere with an alias:
+
+```bash
+alias hg='uv run --project ~/dev/hourglass -m app'
+```
+
+## Use
+
+```bash
+uv run -m app start [NAME] [-m MINUTES] [-t TAG]...   # default "focus", 25 min; -m 0 = open-ended
+uv run -m app status                                  # elapsed, remaining / OVER by, tags
+uv run -m app pause | resume | stop
+uv run -m app log [--date YYYY-MM-DD | --days N]      # what ran today (or a day / range), with totals
+uv run -m app tags
+uv run -m app tui [--no-notify]                       # the live view
+```
+
+Only one timer can be active at a time. Paused time never counts toward elapsed time.
+
+**TUI keys:** `space`/`p` pause/resume · `s` stop · `n` new timer · `l` show/hide today's log ·
+`q` quit. Quitting leaves the timer running. When the planned time is up, the terminal bell
+rings and a desktop notification appears (macOS via `osascript`: if nothing shows, allow
+notifications for *Script Editor* in System Settings → Notifications).
+
+### Where data lives
+
+- Default: `~/.local/share/hourglass/hourglass.db` (or `$XDG_DATA_HOME/hourglass/`).
+- Override with `HOURGLASS_DB_URL` or `--db`, e.g.
+  `HOURGLASS_DB_URL=sqlite:///scratch.db uv run -m app tui`. Use a scratch file while trying
+  things out.
+- Times are stored in UTC and shown in local time. The schema is created and upgraded
+  automatically on first run.
+
+## Develop
+
+```bash
+uv run pytest            # the whole suite (ops/tests/)
+uv run main.py doctor    # scaffold health check (toolchain, venv, vault)
+```
+
+```
+app/              hourglass itself: cli.py, tui.py, service.py, repository.py, db.py, migrations/
+src/timer.py      the Timer model (UTC, pause/resume via segments)
+src/libs/         reusable building blocks: db (protocol, SQLite, migrations), ux (notifications), logs
+ops/tests/        pytest suite
+project/vault/    Obsidian vault: docs, engineering wiki, dev-item board
+.bootstrap/       project scaffolder (behind main.py); not app code
+```
+
+`src/` is put on the import path by `app/__main__.py` (and by pytest's `pythonpath`); the
+project isn't packaged yet.
+
+## Documentation
+
+All in the Obsidian vault at `project/vault/`:
+
+- [Overview](project/vault/docs/overview.md): what hourglass is and its features
+- [CLI guide](project/vault/docs/cli.md) and [TUI guide](project/vault/docs/tui.md)
+- [Architecture](project/vault/wiki/architecture.md): how it works under the hood, with diagrams
+- [DB layer design](project/vault/wiki/db-layer.md): persistence decisions and the Postgres path
+- Dev-item board: `project/vault/Dashboards/Dev Items.md` (open the vault in Obsidian)
+
+## Status
+
+Version 0.1.0. The CLI and TUI are working on SQLite. Next up: a Postgres backend (the `Database`
+protocol is ready for it), break timers, and packaging so it installs as a proper `hourglass`
+command.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
