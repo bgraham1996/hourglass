@@ -11,8 +11,14 @@ Python 3.13 managed with [`uv`](https://docs.astral.sh/uv/). Run from inside thi
 ```bash
 uv sync             # create/refresh .venv and install deps
 uv run main.py      # ongoing project commands (doctor | add-lib | container | setup)
+uv run -m app       # the hourglass CLI itself (start | pause | resume | stop | status | log | tags)
 uv run pytest       # run tests
 ```
+
+`app/__main__.py` puts `src/` on `sys.path` for direct runs (pytest gets it from `pythonpath`);
+the project isn't packaged yet. The DB is `HOURGLASS_DB_URL` or
+`~/.local/share/hourglass/hourglass.db` — point `HOURGLASS_DB_URL` at a scratch file when
+experimenting so the real history isn't touched.
 
 ## Layout
 

@@ -11,7 +11,7 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Wire `open_database()` + `TimerRepository` into the CLI/TUI
+- [ ] [[TUI - live timer view]] — pick a framework first
 
 ## Next
 
@@ -19,6 +19,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] [[CLI - timer commands]] — 2026-12-08
 - [x] [[TimerRepository]] — 2026-12-08
 - [x] [[Schema and migration runner]] — 2026-12-08
 - [x] [[DB protocol and connect-by-URL]] — 2026-12-08

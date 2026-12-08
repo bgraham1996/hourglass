@@ -6,6 +6,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 - [[Dashboards]] — the live [[Dev Items]] board (status / backlog / by-area / by-cycle)
 - `docs/overview.md` — what this project does (feature-facing)
+  - [[docs/cli|CLI]] — command-line usage (`uv run -m app …`)
 - `wiki/design.md` — architecture & decisions (engineering-facing)
   - [[db-layer]] — DB layer design (SQLite now, Postgres later)
 - `notes/todo.md` — the live working list
@@ -17,5 +18,6 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-08 — CLI wired to the db layer ([[docs/cli|CLI]]); TUI still to do
 - 2026-12-08 — DB layer cycle 1 built (SQLite): protocol, migrations + schema, `TimerRepository` ([[db-layer]])
 - 2026-12-07 — DB layer design written up ([[db-layer]]); 7 db dev items added to the [[Dev Items]] board
