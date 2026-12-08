@@ -1,8 +1,6 @@
-"""Zero-config SQLite helper — a reach-for-it prototype database.
+"""SQLite adapter for the `Database` protocol — stdlib `sqlite3`, zero config.
 
-Thin convenience layer over the stdlib `sqlite3`: sensible defaults (row access
-by name, foreign keys on, WAL), a context-managed transaction, and one-line
-query/execute helpers. No third-party dependencies.
+Sensible defaults: foreign keys on, WAL for file databases, rows as plain dicts.
 
 Transaction model: connections are opened with `autocommit=True` (Python 3.12+),
 so the driver never opens implicit transactions behind our back. A statement run
@@ -17,35 +15,48 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from .base import Params, Row
 
-def connect(path: str | Path = ":memory:") -> sqlite3.Connection:
-    """Open a tuned SQLite connection (named-row access, FKs on, WAL, explicit transactions)."""
+
+def _dict_row(cursor: sqlite3.Cursor, values: tuple) -> Row:
+    return {col[0]: value for col, value in zip(cursor.description, values)}
+
+
+def open_connection(path: str | Path = ":memory:") -> sqlite3.Connection:
+    """Open a tuned raw `sqlite3` connection (dict rows, FKs on, WAL, explicit transactions)."""
     conn = sqlite3.connect(str(path), autocommit=True)
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = _dict_row
     conn.execute("PRAGMA foreign_keys = ON")
     if str(path) != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
-class SQLite:
-    """A small, ergonomic wrapper around a SQLite database file."""
+class SQLiteDatabase:
+    """`Database` implementation backed by a SQLite file (or `:memory:`)."""
 
     def __init__(self, path: str | Path = ":memory:") -> None:
         self.path = str(path)
-        self._conn = connect(self.path)
+        self._conn = open_connection(self.path)
         self._depth = 0  # transaction nesting depth; inner blocks join the outer one
 
-    def execute(self, sql: str, params: tuple | dict = ()) -> sqlite3.Cursor:
-        """Run a statement. Commits immediately unless inside `transaction()`."""
-        return self._conn.execute(sql, params)
+    def __repr__(self) -> str:
+        return f"SQLiteDatabase({self.path!r})"
 
-    def query(self, sql: str, params: tuple | dict = ()) -> list[sqlite3.Row]:
-        """Run a SELECT and return all rows."""
-        return list(self._conn.execute(sql, params).fetchall())
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, params: Params = ()) -> int:
+        """Run a statement; return affected rows. Commits immediately unless inside `transaction()`."""
+        return self._conn.execute(sql, params).rowcount
+
+    def query(self, sql: str, params: Params = ()) -> list[Row]:
+        """Run a statement and return all rows as dicts."""
+        return self._conn.execute(sql, params).fetchall()
 
     @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
+    def transaction(self) -> Iterator[SQLiteDatabase]:
         """Run the block in one transaction: commit on success, roll back on error.
 
         Nested calls join the outermost transaction (no savepoints), so an error
@@ -54,7 +65,7 @@ class SQLite:
         if self._depth:
             self._depth += 1
             try:
-                yield self._conn
+                yield self
             finally:
                 self._depth -= 1
             return
@@ -62,7 +73,7 @@ class SQLite:
         self._conn.execute("BEGIN")
         self._depth = 1
         try:
-            yield self._conn
+            yield self
         except BaseException:
             self._conn.execute("ROLLBACK")
             raise
@@ -79,3 +90,9 @@ class SQLite:
 
     def close(self) -> None:
         self._conn.close()
+
+    def __enter__(self) -> SQLiteDatabase:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()

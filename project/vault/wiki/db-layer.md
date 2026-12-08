@@ -9,7 +9,7 @@ tags: [design, architecture, db]
 
 *Design for hourglass persistence: SQLite first, with a clean path to Postgres later.*
 
-Status: **in progress** — prerequisites done (libs layout, transaction fix, `Timer` model); adapters/schema/repository not built yet. Work is tracked as dev items (see
+Status: **in progress** — prerequisites and the `Database` protocol + `connect(url)` are built; schema/migrations and repository not yet. Work is tracked as dev items (see
 [[#Work items]]).
 
 ## Goals
@@ -48,13 +48,22 @@ flowchart LR
   `%s` / `%(name)s`. Decision: write all SQL with **named `:name` params**; the Postgres adapter
   translates.
 - Adapters return **plain `dict`s**, never `sqlite3.Row` / driver-specific rows.
+- `execute()` returns the affected row count; anything that returns rows (incl. `RETURNING`)
+  goes through `query()`.
+- `transaction()` **yields the `Database` itself**, not a driver connection, so code inside a
+  transaction stays backend-neutral. Nested blocks join the outer transaction.
+
+Implemented (2026-12-08): `src/libs/db/base.py` (Protocol), `sqlite.py` (`SQLiteDatabase`),
+`url.py` (`connect`, `sqlite_path`).
 
 ### 2. Backend selection by URL
 
 - `connect(url)` factory: `sqlite:///path/to.db` → SQLite, `postgresql://user@host/db` →
-  Postgres.
-- URL from env `HOURGLASS_DB_URL`, defaulting to
-  `sqlite:///~/.local/share/hourglass/hourglass.db`.
+  Postgres. SQLite URLs follow the SQLAlchemy convention: `sqlite:///relative.db`,
+  `sqlite:////absolute.db`, `~` expanded, `sqlite://` = in-memory. Parent dirs are created.
+- URL from env `HOURGLASS_DB_URL`, defaulting to `$XDG_DATA_HOME/hourglass/hourglass.db`
+  (i.e. `~/.local/share/hourglass/hourglass.db`). This project-specific bit lives in
+  `app/db.py` (`open_database()`), keeping `libs/db` generic.
 - Tests use `sqlite:///:memory:`.
 
 ### 3. `TimerRepository` — app-level persistence
@@ -150,7 +159,7 @@ Build order:
 1. ✅ [[Settle libs location and import path]]
 2. ✅ [[Fix auto-commit in SQLite execute]]
 3. ✅ [[Timer model - UTC timestamps and derived fields]]
-4. [[DB protocol and connect-by-URL]]
+4. ✅ [[DB protocol and connect-by-URL]]
 5. [[Schema and migration runner]]
 6. [[TimerRepository]]
 7. [[Postgres backend]] (cycle 2)

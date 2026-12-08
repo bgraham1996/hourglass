@@ -11,16 +11,16 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] [[DB protocol and connect-by-URL]]
 - [ ] [[Schema and migration runner]]
+- [ ] [[TimerRepository]]
 
 ## Next
 
-- [ ] [[TimerRepository]]
 - [ ] [[Postgres backend]] (cycle 2)
 
 ## Done
 
+- [x] [[DB protocol and connect-by-URL]] — 2026-12-08
 - [x] [[Settle libs location and import path]] — 2026-12-08
 - [x] [[Fix auto-commit in SQLite execute]] — 2026-12-08
 - [x] [[Timer model - UTC timestamps and derived fields]] — 2026-12-08
