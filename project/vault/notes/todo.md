@@ -11,7 +11,6 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] [[Schema and migration runner]]
 - [ ] [[TimerRepository]]
 
 ## Next
@@ -20,6 +19,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] [[Schema and migration runner]] — 2026-12-08
 - [x] [[DB protocol and connect-by-URL]] — 2026-12-08
 - [x] [[Settle libs location and import path]] — 2026-12-08
 - [x] [[Fix auto-commit in SQLite execute]] — 2026-12-08

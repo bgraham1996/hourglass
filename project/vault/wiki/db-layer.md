@@ -9,7 +9,7 @@ tags: [design, architecture, db]
 
 *Design for hourglass persistence: SQLite first, with a clean path to Postgres later.*
 
-Status: **in progress** — prerequisites and the `Database` protocol + `connect(url)` are built; schema/migrations and repository not yet. Work is tracked as dev items (see
+Status: **in progress** — prerequisites, `Database` protocol, `connect(url)`, migration runner and initial schema are built; `TimerRepository` next. Work is tracked as dev items (see
 [[#Work items]]).
 
 ## Goals
@@ -86,6 +86,14 @@ Stick to the SQL subset both engines share (`TEXT`, `INTEGER`, `ON CONFLICT … 
 
 ## Schema (initial)
 
+Implemented as `app/migrations/001_init.sql` (2026-12-08) — that file is the source of truth; the
+sketch below is the original design. Additions in the real file: `CHECK` on `state` and
+`planned_seconds >= 0`, `CHECK (ended_at >= started_at)` on segments, `timers.ended_at`, and
+indexes on `timer_segments(started_at)` and `timer_tags(tag_id)`.
+
+**Timestamp format:** UTC TEXT, always `isoformat(timespec="microseconds")`
+(`YYYY-MM-DDTHH:MM:SS.ffffff+00:00`), so string order = time order.
+
 ```sql
 CREATE TABLE timers (
   id              TEXT PRIMARY KEY,      -- uuid4
@@ -124,9 +132,14 @@ Not stored: `seconds` / `minutes` / `hours` (derived from timestamps).
 
 ## Migrations
 
-- Replace the empty `init.sql` with numbered files: `migrations/001_init.sql`, `002_….sql`.
-- A ~30-line runner: read `schema_version`, apply missing files in order, each inside a
-  transaction, record each applied version. No Alembic.
+- Numbered files in `app/migrations/`: `001_init.sql`, `002_….sql` (project-specific schema
+  lives with the app; the runner is generic in `src/libs/db/migrate.py`).
+- Runner: read `schema_version`, apply missing files in order, each inside a transaction
+  together with its `schema_version` row; reject duplicate versions and a DB that is ahead of
+  the files (older build). Forward-only — no down-migrations. No Alembic.
+- Statements are split with `sqlite3.complete_statement` (handles `;` inside strings and
+  trigger bodies), because drivers run one statement per call.
+- `open_database()` migrates automatically on open.
 
 ## Prerequisites found in the code (2026-12-07) — all resolved 2026-12-08
 
@@ -160,6 +173,6 @@ Build order:
 2. ✅ [[Fix auto-commit in SQLite execute]]
 3. ✅ [[Timer model - UTC timestamps and derived fields]]
 4. ✅ [[DB protocol and connect-by-URL]]
-5. [[Schema and migration runner]]
+5. ✅ [[Schema and migration runner]]
 6. [[TimerRepository]]
 7. [[Postgres backend]] (cycle 2)

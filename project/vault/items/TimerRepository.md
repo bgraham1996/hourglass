@@ -18,7 +18,8 @@ The app-facing persistence API: save, load and query timers and tags. It takes a
 - [ ] `get(id)`, `list_between(start, end)`
 - [ ] Tag helpers (get-or-create tag, attach/detach)
 - [ ] Save/load `Timer.segments` with the timer in one `transaction()`
-- [ ] Row ↔ `Timer` conversion (UUID ↔ TEXT, datetime ↔ ISO-8601 UTC)
+- [ ] Row ↔ `Timer` conversion (UUID ↔ TEXT, datetime ↔ ISO-8601 UTC). **Always** format with `isoformat(timespec="microseconds")` — plain `isoformat()` drops `.000000` when microseconds are 0, which breaks string ordering against the schema's fixed format
+- [ ] `planned_duration` ↔ integer `planned_seconds`
 - [ ] Contract tests parametrised over backends (SQLite in-memory now)
 
 # Dependencies
