@@ -11,7 +11,7 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] [[TUI - live timer view]] — first pass built (Textual); desktop notification + follow-ups left
+- [ ] Pick from the TUI follow-up ideas (today's log panel, no-arg → TUI, break timers) or the [[Postgres backend]]
 
 ## Next
 
@@ -19,6 +19,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] [[TUI - live timer view]] — 2026-12-08 (incl. macOS desktop notification)
 - [x] [[CLI - timer commands]] — 2026-12-08
 - [x] [[TimerRepository]] — 2026-12-08
 - [x] [[Schema and migration runner]] — 2026-12-08

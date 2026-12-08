@@ -125,7 +125,7 @@ def cmd_tags(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
 def cmd_tui(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     from app.tui import run  # lazy: keep plain CLI commands from importing Textual
 
-    run(svc)
+    run(svc, desktop_notifications=not args.no_notify)
     return 0
 
 
@@ -170,7 +170,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_log)
 
     sub.add_parser("tags", help="list known tags").set_defaults(func=cmd_tags)
-    sub.add_parser("tui", help="open the live timer view").set_defaults(func=cmd_tui)
+    p = sub.add_parser("tui", help="open the live timer view")
+    p.add_argument("--no-notify", action="store_true",
+                   help="no desktop notification when a timer's plan is up")
+    p.set_defaults(func=cmd_tui)
     return parser
 
 

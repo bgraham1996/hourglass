@@ -33,10 +33,14 @@ class FakeClock:
 
 
 class RecordingApp(HourglassApp):
-    """HourglassApp that records bells and notifications instead of emitting them."""
+    """HourglassApp that records bells and notifications instead of emitting them.
 
-    def __init__(self, service: TimerService) -> None:
-        super().__init__(service)
+    Always pass a recording notifier: the default would post real OS notifications.
+    """
+
+    def __init__(self, service: TimerService, notifier=None) -> None:
+        self.desktop: list[tuple[str, str]] = []
+        super().__init__(service, notifier=notifier or (lambda t, m: self.desktop.append((t, m))))
         self.bells = 0
         self.notes: list[tuple[str, str]] = []
 
@@ -165,6 +169,7 @@ def test_pause_resume_stop_and_alert(svc, clock):
         assert app.query_one("#main").has_class("overrun")
         assert app.bells == 1
         assert any("Time's up" in msg for _, msg in app.notes)
+        assert app.desktop == [("hourglass — time's up", "focus (25:00) is done")]
 
         await pilot.press("s")
         assert digits(app) == "--:--"
@@ -195,6 +200,40 @@ def test_sync_picks_up_changes_made_elsewhere(svc, clock):
         assert digits(app) == "--:--"
 
     drive(RecordingApp(svc), scenario)
+
+
+def test_failing_notifier_does_not_crash(svc, clock):
+    svc.start("x", minutes=1)
+
+    def broken(title, message):
+        raise RuntimeError("no notification centre")
+
+    async def scenario(app, pilot):
+        clock.advance(minutes=2)
+        app.refresh_view()
+        assert app.bells == 1 and digits(app) == "+01:00"
+
+    drive(RecordingApp(svc, notifier=broken), scenario)
+
+
+def test_desktop_notifications_can_be_disabled(svc, clock):
+    svc.start("x", minutes=1)
+    app = HourglassApp(svc, notifier=None)
+    app.bell = lambda: None
+
+    async def scenario(app, pilot):
+        clock.advance(minutes=2)
+        app.refresh_view()  # must not try to notify
+        assert digits(app) == "+01:00"
+
+    drive(app, scenario)
+
+
+def test_cli_no_notify_flag():
+    from app.cli import build_parser
+
+    assert build_parser().parse_args(["tui", "--no-notify"]).no_notify is True
+    assert build_parser().parse_args(["tui"]).no_notify is False
 
 
 def test_quit_leaves_timer_running(svc):

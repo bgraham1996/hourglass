@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from collections.abc import Callable
 from uuid import UUID
 
 from textual.app import App, ComposeResult
@@ -22,7 +23,10 @@ from textual.widgets import Button, Digits, Footer, Header, Input, Label, Progre
 
 from app.cli import fmt_duration
 from app.service import DEFAULT_MINUTES, TimerError, TimerService
+from libs.ux import desktop_notify
 from timer import Timer, TimerState
+
+Notifier = Callable[[str, str], object]  # (title, message) -> anything
 
 TICK_SECONDS = 0.25  # redraw cadence (cheap: in-memory Timer)
 SYNC_SECONDS = 2.0   # DB re-read cadence (picks up changes made by the CLI)
@@ -133,9 +137,10 @@ class HourglassApp(App[None]):
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, service: TimerService) -> None:
+    def __init__(self, service: TimerService, *, notifier: Notifier | None = desktop_notify) -> None:
         super().__init__()
         self.service = service
+        self.notifier = notifier  # desktop notification on time-up; None disables
         self.timer: Timer | None = None
         self._alerted: set[UUID] = set()
 
@@ -186,13 +191,19 @@ class HourglassApp(App[None]):
         self._maybe_alert(timer)
 
     def _maybe_alert(self, timer: Timer | None) -> None:
-        """Ring once per timer when its planned time is up."""
+        """Alert once per timer when its planned time is up: bell, toast, desktop notification."""
         if timer is None or not timer.overrun or timer.id in self._alerted:
             return
         self._alerted.add(timer.id)
         self.bell()
         self.notify(f"Time's up for '{timer.name}' — press s to stop", title="hourglass",
                     timeout=15)
+        if self.notifier is not None:
+            planned = fmt_duration(timer.planned_duration)
+            try:
+                self.notifier("hourglass — time's up", f"{timer.name} ({planned}) is done")
+            except Exception:  # never let a notification failure take down the TUI
+                pass
 
     # ---------------------------------------------------------- actions
 
@@ -234,5 +245,5 @@ class HourglassApp(App[None]):
             self.refresh_view()
 
 
-def run(service: TimerService) -> None:
-    HourglassApp(service).run()
+def run(service: TimerService, *, desktop_notifications: bool = True) -> None:
+    HourglassApp(service, notifier=desktop_notify if desktop_notifications else None).run()

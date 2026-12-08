@@ -1,13 +1,13 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: ui
 Cycle: "1"
 DependsOn: "[[CLI - timer commands]]"
 StartDate: 2026-12-08
-EndDate: 
+EndDate: 2026-12-08
 tags: [tui]
 ---
 # Summary
@@ -24,7 +24,7 @@ A live, keyboard-driven view of the active timer (countdown, pause/resume/stop k
 - [x] Ticking countdown from `Timer.remaining`; overrun state
 - [x] Keys: p pause/resume, s stop, n new, q quit (timer keeps running in the DB)
 - [x] Notify when the plan completes — terminal bell + in-app toast
-- [ ] Desktop (macOS) notification, so the alert is seen when the terminal isn't focused
+- [x] Desktop (macOS) notification, so the alert is seen when the terminal isn't focused — `src/libs/ux/notify.py` (`desktop_notify`: osascript on macOS, notify-send on Linux, args passed via `on run argv` so timer names can't inject AppleScript; fire-and-forget `Popen`); `tui --no-notify` disables
 - [x] Refresh from the DB so CLI changes made in another shell show up
 
 # Dependencies
