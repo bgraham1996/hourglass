@@ -7,9 +7,14 @@ Map of content for **hourglass**'s vault — its project-management and document
 - [[Dashboards]] — the live [[Dev Items]] board (status / backlog / by-area / by-cycle)
 - `docs/overview.md` — what this project does (feature-facing)
 - `wiki/design.md` — architecture & decisions (engineering-facing)
+  - [[db-layer]] — DB layer design (SQLite now, Postgres later)
 - `notes/todo.md` — the live working list
 
 ## Registry files
 
 `metadata.json` and `config.json` sit at the vault root so Obsidian can read them and
 `project-registry` can discover them.
+
+## Recent work
+
+- 2026-12-07 — DB layer design written up ([[db-layer]]); 7 db dev items added to the [[Dev Items]] board

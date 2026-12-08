@@ -11,8 +11,13 @@ tags: [todo, working]
 
 ## Now
 
-- [ ]
+- [ ] [[Settle libs location and import path]]
+- [ ] [[Fix auto-commit in SQLite execute]]
+- [ ] [[Timer model - UTC timestamps and derived fields]]
 
 ## Next
 
-- [ ]
+- [ ] [[DB protocol and connect-by-URL]]
+- [ ] [[Schema and migration runner]]
+- [ ] [[TimerRepository]]
+- [ ] [[Postgres backend]] (cycle 2)
