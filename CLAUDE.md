@@ -17,7 +17,10 @@ uv run pytest       # run tests
 ## Layout
 
 - `app/` — project code.
-- `libs/` — reusable building blocks (add more with `uv run main.py add-lib <domain>`).
+- `src/` — `timer.py` and `src/libs/`.
+- `src/libs/` — reusable building blocks, imported as `libs.<domain>` (`src/` is on the pytest
+  `pythonpath`). Add more with `uv run main.py add-lib <domain>`.
+- `ops/tests/` — tests (pytest `testpaths`). Currently covers the `.bootstrap` scaffolder.
 - `project/vault/` — the Obsidian project-management vault (dev-item board + docs/wiki/notes).
 - `.bootstrap/` — scaffolder machinery kept out of the project's way (the `main.py` command
   surface dispatches into it). Not application code.

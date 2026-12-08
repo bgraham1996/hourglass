@@ -154,6 +154,15 @@ def test_add_lib_copies_building_block(tmp_path):
     assert (root / "libs" / "db" / "__init__.py").is_file()
 
 
+def test_add_lib_uses_src_layout_when_present(tmp_path):
+    root = _make_project(tmp_path)
+    (root / "src" / "libs").mkdir(parents=True)
+    rc = commands.add_lib(root, "db", Runner(dry_run=False))
+    assert rc == 0
+    assert (root / "src" / "libs" / "db" / "__init__.py").is_file()
+    assert not (root / "libs").exists()
+
+
 def test_add_lib_unknown_domain(tmp_path):
     assert commands.add_lib(tmp_path, "nope", Runner(dry_run=False)) == 2
 

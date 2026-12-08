@@ -45,6 +45,12 @@ def doctor(root: Path) -> int:
     return 0 if ok else 1
 
 
+def libs_dir(root: Path) -> Path:
+    """Where the project's libs live — `src/libs/` if the project uses a src layout, else `libs/`."""
+    src_libs = root / "src" / "libs"
+    return src_libs if src_libs.is_dir() else root / "libs"
+
+
 def add_lib(root: Path, domain: str, runner: Runner) -> int:
     """Copy the `libs/<domain>` building block from template sources into the project."""
     if domain not in LIB_DOMAINS:
@@ -54,9 +60,9 @@ def add_lib(root: Path, domain: str, runner: Runner) -> int:
     if not src.is_dir():
         print(f"no template source for libs/{domain} (looked in {src}).")
         return 1
-    dst = root / "libs" / domain
+    dst = libs_dir(root) / domain
     if dst.exists() and any(dst.iterdir()):
-        print(f"libs/{domain} already exists and is non-empty — leaving it untouched.")
+        print(f"{dst.relative_to(root)} already exists and is non-empty — leaving it untouched.")
         return 0
     runner.copytree(src, dst)
     return 0
