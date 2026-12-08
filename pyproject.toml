@@ -5,11 +5,13 @@ description = "a pomadoro like cli and tui"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
-# Runtime is stdlib-only by default: the installer (install.py), the router
-# (main.py), and the seed libs (db=sqlite3, logs=logging) need no third-party
-# deps. Opt into the extras below per project; feature code that needs them can
-# `uv sync --extra <name>`.
-dependencies = []
+# The installer, router (main.py), seed libs (db=sqlite3, logs=logging) and the
+# hourglass CLI are stdlib-only. The one runtime dep is Textual, for the TUI
+# (`uv run -m app tui`); it is imported lazily so CLI commands don't load it.
+# Opt into the extras below with `uv sync --extra <name>`.
+dependencies = [
+    "textual>=8.2.8",
+]
 
 [project.optional-dependencies]
 ux = ["rich>=13.0", "questionary>=2.0"]

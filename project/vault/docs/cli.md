@@ -26,6 +26,7 @@ Tip: `alias hg='uv run --project ~/dev/hourglass -m app'` lets you run it from a
 | `stop` | Finish the active timer. |
 | `log [--date YYYY-MM-DD \| --days N]` | Timers that ran on a local day (default today) or the last N days, with total time. |
 | `tags` | All known tags. |
+| `tui` | Open the live view — see [[docs/tui|TUI]]. |
 
 Only **one timer can be active** at a time — `start` refuses while one is running or paused.
 If several are ever active (e.g. old data), `pause`/`resume`/`stop`/`status` take `--id PREFIX`.

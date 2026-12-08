@@ -1,25 +1,31 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Backlog
+Status: In Progress
 Priority: 🟡
 Bucket: ui
 Cycle: "1"
 DependsOn: "[[CLI - timer commands]]"
-StartDate: 
+StartDate: 2026-12-08
 EndDate: 
 tags: [tui]
 ---
 # Summary
-A live, keyboard-driven view of the active timer (countdown, pause/resume/stop keys, end-of-pomodoro alert) — the "TUI" half of hourglass. Not started: needs a framework decision.
+A live, keyboard-driven view of the active timer (countdown, pause/resume/stop keys, end-of-pomodoro alert) — the "TUI" half of hourglass.
+
+# Outcome (first pass, 2026-12-08)
+- **Framework: Textual** (8.2.x) — added as the one runtime dependency; imported lazily so plain CLI commands don't load it.
+- `app/tui.py` — `HourglassApp` over `TimerService`: big `Digits` countdown (remaining rounded up · `+overrun` in red · elapsed when open-ended), status line, progress bar, `NewTimerScreen` modal. Redraws every 0.25 s from memory, re-reads the DB every 2 s.
+- `uv run -m app tui`. Usage doc: [[docs/tui|TUI]]. Tests: `ops/tests/test_tui.py` (headless pilot + fake clock).
 
 # Development Plan
-- [ ] **Decide the framework:** Textual (rich widgets; new dep, used in `alexandria`) · `rich.Live` + simple key reading (`ux` extra already declares `rich`) · stdlib `curses` (zero deps, more manual)
-- [ ] `tui` subcommand (or `uv run -m app` with no args) built on `TimerService`
-- [ ] Ticking countdown from `Timer.remaining`; overrun state
-- [ ] Keys: p pause/resume, s stop, n new, q quit (timer keeps running in the DB)
-- [ ] Notify when the plan completes (terminal bell / macOS notification)
-- [ ] Refresh from the DB so CLI changes made in another shell show up
+- [x] **Decide the framework:** Textual (rich widgets; new dep, used in `alexandria`) · `rich.Live` + simple key reading (`ux` extra already declares `rich`) · stdlib `curses` (zero deps, more manual)
+- [x] `tui` subcommand (or `uv run -m app` with no args) built on `TimerService`
+- [x] Ticking countdown from `Timer.remaining`; overrun state
+- [x] Keys: p pause/resume, s stop, n new, q quit (timer keeps running in the DB)
+- [x] Notify when the plan completes — terminal bell + in-app toast
+- [ ] Desktop (macOS) notification, so the alert is seen when the terminal isn't focused
+- [x] Refresh from the DB so CLI changes made in another shell show up
 
 # Dependencies
 ##### Depends on
@@ -32,3 +38,8 @@ A live, keyboard-driven view of the active timer (countdown, pause/resume/stop k
 - [[docs/cli|CLI]]
 ##### Prerequisite for
 -
+
+# Follow-up ideas
+- Today's log / total under the countdown
+- Launch the TUI when `uv run -m app` is run with no command
+- Break timers (short/long) after a pomodoro

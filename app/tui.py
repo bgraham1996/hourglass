@@ -1,0 +1,238 @@
+"""hourglass TUI — a live, keyboard-driven view of the active timer (Textual).
+
+    uv run -m app tui
+
+The TUI is just another front-end on `TimerService`: every key press is one
+service call that persists immediately, and the view re-reads the database every
+couple of seconds, so CLI commands run in another shell show up here too.
+Quitting the TUI does not stop a running timer.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import math
+from uuid import UUID
+
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Center, Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, Digits, Footer, Header, Input, Label, ProgressBar, Static
+
+from app.cli import fmt_duration
+from app.service import DEFAULT_MINUTES, TimerError, TimerService
+from timer import Timer, TimerState
+
+TICK_SECONDS = 0.25  # redraw cadence (cheap: in-memory Timer)
+SYNC_SECONDS = 2.0   # DB re-read cadence (picks up changes made by the CLI)
+
+
+def countdown_text(timer: Timer | None) -> str:
+    """What the big digits show: remaining (rounded up), +overrun, or elapsed if open-ended."""
+    if timer is None:
+        return "--:--"
+    if timer.planned_duration is None:
+        return fmt_duration(timer.elapsed)
+    if timer.overrun:
+        return "+" + fmt_duration(timer.elapsed - timer.planned_duration)
+    secs = math.ceil(timer.remaining.total_seconds())
+    return fmt_duration(dt.timedelta(seconds=secs))
+
+
+def status_text(timer: Timer | None) -> str:
+    if timer is None:
+        return "No active timer — press [b]n[/b] to start one"
+    bits = [f"[b]{timer.name}[/b]", str(timer.state)]
+    if timer.planned_duration is not None:
+        bits.append(f"plan {fmt_duration(timer.planned_duration)}")
+    bits.append(f"elapsed {fmt_duration(timer.elapsed)}")
+    if timer.tags:
+        bits.append("#" + " #".join(timer.tags))
+    return "  ·  ".join(bits)
+
+
+# --------------------------------------------------------------------------- #
+# new-timer dialog
+# --------------------------------------------------------------------------- #
+
+NewTimer = tuple[str, float | None, list[str]]
+
+
+class NewTimerScreen(ModalScreen[NewTimer | None]):
+    """Ask for name, planned minutes (0 = open-ended) and comma-separated tags."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Label("[b]New timer[/b]")
+            yield Input(value="focus", placeholder="what are you working on?", id="name")
+            yield Input(value=str(DEFAULT_MINUTES), placeholder="minutes (0 = open-ended)",
+                        type="number", id="minutes")
+            yield Input(placeholder="tags, comma separated", id="tags")
+            with Horizontal(id="buttons"):
+                yield Button("Start", variant="primary", id="start")
+                yield Button("Cancel", id="cancel")
+
+    def on_input_submitted(self, _event: Input.Submitted) -> None:
+        self._submit()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "start":
+            self._submit()
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def _submit(self) -> None:
+        name = self.query_one("#name", Input).value.strip() or "focus"
+        raw_minutes = self.query_one("#minutes", Input).value.strip() or "0"
+        try:
+            minutes = float(raw_minutes)
+            if minutes < 0:
+                raise ValueError
+        except ValueError:
+            self.notify("minutes must be a number ≥ 0", severity="error")
+            return
+        tags = [t.strip() for t in self.query_one("#tags", Input).value.split(",") if t.strip()]
+        self.dismiss((name, minutes or None, tags))
+
+
+# --------------------------------------------------------------------------- #
+# main app
+# --------------------------------------------------------------------------- #
+
+class HourglassApp(App[None]):
+    TITLE = "hourglass"
+
+    CSS = """
+    Screen { align: center middle; }
+    #main { width: 100%; height: auto; }
+    #main Center { height: auto; }
+    #countdown { width: auto; margin: 1 2; }
+    #status { width: auto; content-align: center middle; margin: 0 2; }
+    #progress { width: 50; margin: 1 2; }
+    .paused #countdown { color: $warning; text-style: dim; }
+    .overrun #countdown { color: $error; }
+    .idle #countdown { color: $text-muted; }
+    NewTimerScreen { align: center middle; }
+    #dialog { width: 50; height: auto; padding: 1 2; border: thick $primary; background: $surface; }
+    #dialog Input { margin: 1 0 0 0; }
+    #buttons { height: auto; margin-top: 1; align-horizontal: right; }
+    #buttons Button { margin-left: 1; }
+    """
+
+    BINDINGS = [
+        Binding("space", "toggle", "Pause/Resume"),
+        Binding("p", "toggle", "Pause/Resume", show=False),
+        Binding("s", "stop", "Stop"),
+        Binding("n", "new", "New"),
+        Binding("q", "quit", "Quit"),
+    ]
+
+    def __init__(self, service: TimerService) -> None:
+        super().__init__()
+        self.service = service
+        self.timer: Timer | None = None
+        self._alerted: set[UUID] = set()
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        with Vertical(id="main"):
+            with Center():
+                yield Digits("--:--", id="countdown")
+            with Center():
+                yield Static("", id="status")
+            with Center():
+                yield ProgressBar(id="progress", show_eta=False)
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.sync()
+        self.set_interval(TICK_SECONDS, self.refresh_view)
+        self.set_interval(SYNC_SECONDS, self.sync)
+
+    # ------------------------------------------------------------- view
+
+    def sync(self) -> None:
+        """Re-read the active timer from the database."""
+        try:
+            self.timer = self.service.current()
+        except TimerError as exc:
+            self.timer = None
+            self.notify(str(exc), severity="error")
+        self.refresh_view()
+
+    def refresh_view(self) -> None:
+        timer = self.timer
+        main = self.query_one("#main")
+        self.query_one("#countdown", Digits).update(countdown_text(timer))
+        self.query_one("#status", Static).update(status_text(timer))
+
+        bar = self.query_one("#progress", ProgressBar)
+        planned = timer.planned_duration if timer else None
+        bar.display = planned is not None
+        if planned is not None:
+            total = planned.total_seconds()
+            bar.update(total=total, progress=min(timer.elapsed.total_seconds(), total))
+
+        main.set_class(timer is None, "idle")
+        main.set_class(timer is not None and timer.state is TimerState.PAUSED, "paused")
+        main.set_class(timer is not None and timer.overrun, "overrun")
+        self.sub_title = "" if timer is None else f"{timer.name} — {timer.state}"
+        self._maybe_alert(timer)
+
+    def _maybe_alert(self, timer: Timer | None) -> None:
+        """Ring once per timer when its planned time is up."""
+        if timer is None or not timer.overrun or timer.id in self._alerted:
+            return
+        self._alerted.add(timer.id)
+        self.bell()
+        self.notify(f"Time's up for '{timer.name}' — press s to stop", title="hourglass",
+                    timeout=15)
+
+    # ---------------------------------------------------------- actions
+
+    def _run(self, call, *args) -> Timer | None:
+        try:
+            return call(*args)
+        except TimerError as exc:
+            self.notify(str(exc), severity="error")
+            return None
+
+    def action_toggle(self) -> None:
+        if self.timer is None:
+            self.notify("no active timer — press n to start one", severity="warning")
+            return
+        call = self.service.resume if self.timer.state is TimerState.PAUSED else self.service.pause
+        if (timer := self._run(call)) is not None:
+            self.timer = timer
+            self.refresh_view()
+
+    def action_stop(self) -> None:
+        if (timer := self._run(self.service.stop)) is not None:
+            self.notify(f"Stopped '{timer.name}' after {fmt_duration(timer.elapsed)}")
+            self.timer = None
+            self.refresh_view()
+
+    def action_new(self) -> None:
+        if self.timer is not None:
+            self.notify(f"'{self.timer.name}' is still {self.timer.state} — stop it first",
+                        severity="warning")
+            return
+        self.push_screen(NewTimerScreen(), self._start_from_dialog)
+
+    def _start_from_dialog(self, result: NewTimer | None) -> None:
+        if result is None:
+            return
+        name, minutes, tags = result
+        if (timer := self._run(self.service.start, name, minutes, tags)) is not None:
+            self.timer = timer
+            self.refresh_view()
+
+
+def run(service: TimerService) -> None:
+    HourglassApp(service).run()

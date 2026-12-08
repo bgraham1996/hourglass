@@ -11,7 +11,7 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] [[TUI - live timer view]] — pick a framework first
+- [ ] [[TUI - live timer view]] — first pass built (Textual); desktop notification + follow-ups left
 
 ## Next
 

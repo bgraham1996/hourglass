@@ -5,6 +5,7 @@
     uv run -m app pause | resume | stop
     uv run -m app log [--date YYYY-MM-DD | --days N]
     uv run -m app tags
+    uv run -m app tui          # live view (Textual)
 
 Global `--db URL` overrides `HOURGLASS_DB_URL` / the default database file.
 Times are stored in UTC and shown in local time.
@@ -121,6 +122,13 @@ def cmd_tags(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     return 0
 
 
+def cmd_tui(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
+    from app.tui import run  # lazy: keep plain CLI commands from importing Textual
+
+    run(svc)
+    return 0
+
+
 # --------------------------------------------------------------------------- #
 # parser / entry point
 # --------------------------------------------------------------------------- #
@@ -162,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_log)
 
     sub.add_parser("tags", help="list known tags").set_defaults(func=cmd_tags)
+    sub.add_parser("tui", help="open the live timer view").set_defaults(func=cmd_tui)
     return parser
 
 
