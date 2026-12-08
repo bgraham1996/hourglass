@@ -17,4 +17,5 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-08 — DB layer cycle 1 built (SQLite): protocol, migrations + schema, `TimerRepository` ([[db-layer]])
 - 2026-12-07 — DB layer design written up ([[db-layer]]); 7 db dev items added to the [[Dev Items]] board

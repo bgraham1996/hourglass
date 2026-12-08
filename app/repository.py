@@ -1,0 +1,181 @@
+"""TimerRepository — persist and load `Timer`s through any `Database`.
+
+The repository owns all SQL and every Timer <-> row conversion, so nothing above
+it knows about the schema and nothing below it knows about `Timer`. It talks only
+to the `Database` protocol (named `:params`, dict rows), never a driver.
+
+Conventions (see project/vault/wiki/db-layer.md):
+- UUIDs are stored as TEXT.
+- Timestamps are UTC TEXT in one fixed format, `isoformat(timespec="microseconds")`,
+  so string comparison in SQL is time comparison. Naive datetimes are rejected.
+- `planned_duration` is stored as whole seconds (`planned_seconds`).
+- Tags are a set: stored once per timer, loaded back sorted by name.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Callable, Iterable
+from uuid import UUID, uuid4
+
+from libs.db import Database, Row
+from timer import Segment, Timer, TimerState, utcnow
+
+
+# --------------------------------------------------------------------------- #
+# conversions
+# --------------------------------------------------------------------------- #
+
+def to_db_ts(value: dt.datetime) -> str:
+    """Aware datetime -> canonical UTC TEXT (`YYYY-MM-DDTHH:MM:SS.ffffff+00:00`)."""
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"refusing to store naive datetime {value!r}; use UTC-aware times")
+    return value.astimezone(dt.UTC).isoformat(timespec="microseconds")
+
+
+def from_db_ts(value: str | None) -> dt.datetime | None:
+    return None if value is None else dt.datetime.fromisoformat(value).astimezone(dt.UTC)
+
+
+def _seconds(value: dt.timedelta | None) -> int | None:
+    return None if value is None else round(value.total_seconds())
+
+
+# --------------------------------------------------------------------------- #
+# repository
+# --------------------------------------------------------------------------- #
+
+class TimerRepository:
+    def __init__(self, db: Database, *, clock: Callable[[], dt.datetime] = utcnow) -> None:
+        self.db = db
+        self.clock = clock  # handed to loaded Timers so their elapsed/remaining tick correctly
+
+    # ------------------------------------------------------------- writes
+
+    def save(self, timer: Timer) -> None:
+        """Insert or update a timer together with its segments and tags, atomically."""
+        tid = str(timer.id)
+        with self.db.transaction():
+            self.db.execute(
+                """
+                INSERT INTO timers (id, name, state, planned_seconds, ended_at)
+                VALUES (:id, :name, :state, :planned_seconds, :ended_at)
+                ON CONFLICT (id) DO UPDATE SET
+                  name = excluded.name,
+                  state = excluded.state,
+                  planned_seconds = excluded.planned_seconds,
+                  ended_at = excluded.ended_at
+                """,
+                {
+                    "id": tid,
+                    "name": timer.name,
+                    "state": str(timer.state),
+                    "planned_seconds": _seconds(timer.planned_duration),
+                    "ended_at": None if timer.ended_at is None else to_db_ts(timer.ended_at),
+                },
+            )
+
+            self.db.execute("DELETE FROM timer_segments WHERE timer_id = :id", {"id": tid})
+            for seg in timer.segments:
+                self.db.execute(
+                    "INSERT INTO timer_segments (timer_id, started_at, ended_at) "
+                    "VALUES (:id, :started_at, :ended_at)",
+                    {
+                        "id": tid,
+                        "started_at": to_db_ts(seg.started_at),
+                        "ended_at": None if seg.ended_at is None else to_db_ts(seg.ended_at),
+                    },
+                )
+
+            self.db.execute("DELETE FROM timer_tags WHERE timer_id = :id", {"id": tid})
+            for tag_id in self._tag_ids(timer.tags):
+                self.db.execute(
+                    "INSERT INTO timer_tags (timer_id, tag_id) VALUES (:id, :tag_id)",
+                    {"id": tid, "tag_id": tag_id},
+                )
+
+    def delete(self, timer_id: UUID) -> bool:
+        """Delete a timer (segments and tag links cascade). True if it existed."""
+        return self.db.execute("DELETE FROM timers WHERE id = :id", {"id": str(timer_id)}) > 0
+
+    def _tag_ids(self, names: Iterable[str]) -> list[str]:
+        """Get-or-create tags by name; returns their ids (deduplicated, order kept)."""
+        ids: list[str] = []
+        for name in dict.fromkeys(n.strip() for n in names if n and n.strip()):
+            self.db.execute(
+                "INSERT INTO tags (id, name) VALUES (:id, :name) ON CONFLICT (name) DO NOTHING",
+                {"id": str(uuid4()), "name": name},
+            )
+            ids.append(self.db.query("SELECT id FROM tags WHERE name = :name", {"name": name})[0]["id"])
+        return ids
+
+    # -------------------------------------------------------------- reads
+
+    def get(self, timer_id: UUID) -> Timer | None:
+        rows = self.db.query("SELECT * FROM timers WHERE id = :id", {"id": str(timer_id)})
+        return self._hydrate(rows[0]) if rows else None
+
+    def list_between(self, start: dt.datetime, end: dt.datetime) -> list[Timer]:
+        """Timers that were running at any moment in `[start, end)`, ordered by when they first started.
+
+        A segment overlaps when it started before `end` and hadn't ended by `start`
+        (open segments count as still running). Time spent paused doesn't count.
+        """
+        rows = self.db.query(
+            """
+            SELECT t.*,
+                   (SELECT MIN(f.started_at) FROM timer_segments f
+                    WHERE f.timer_id = t.id) AS first_start
+            FROM timers t
+            WHERE EXISTS (
+              SELECT 1 FROM timer_segments s
+              WHERE s.timer_id = t.id
+                AND s.started_at < :end
+                AND (s.ended_at IS NULL OR s.ended_at > :start)
+            )
+            ORDER BY first_start, t.id
+            """,
+            {"start": to_db_ts(start), "end": to_db_ts(end)},
+        )
+        return [self._hydrate(r) for r in rows]
+
+    def active(self) -> list[Timer]:
+        """Timers that are running or paused (e.g. to restore after a restart)."""
+        rows = self.db.query(
+            "SELECT * FROM timers WHERE state IN (:running, :paused) ORDER BY id",
+            {"running": str(TimerState.RUNNING), "paused": str(TimerState.PAUSED)},
+        )
+        return [self._hydrate(r) for r in rows]
+
+    def list_tags(self) -> list[str]:
+        return [r["name"] for r in self.db.query("SELECT name FROM tags ORDER BY name")]
+
+    def _hydrate(self, row: Row) -> Timer:
+        tid = row["id"]
+        segments = [
+            Segment(from_db_ts(s["started_at"]), from_db_ts(s["ended_at"]))
+            for s in self.db.query(
+                "SELECT started_at, ended_at FROM timer_segments "
+                "WHERE timer_id = :id ORDER BY started_at",
+                {"id": tid},
+            )
+        ]
+        tags = [
+            r["name"]
+            for r in self.db.query(
+                "SELECT g.name FROM timer_tags tt JOIN tags g ON g.id = tt.tag_id "
+                "WHERE tt.timer_id = :id ORDER BY g.name",
+                {"id": tid},
+            )
+        ]
+        planned = row["planned_seconds"]
+        return Timer(
+            name=row["name"],
+            tags=tags,
+            planned_duration=None if planned is None else dt.timedelta(seconds=planned),
+            id=UUID(tid),
+            state=TimerState(row["state"]),
+            segments=segments,
+            ended_at=from_db_ts(row["ended_at"]),
+            clock=self.clock,
+        )

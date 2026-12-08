@@ -9,7 +9,7 @@ tags: [design, architecture, db]
 
 *Design for hourglass persistence: SQLite first, with a clean path to Postgres later.*
 
-Status: **in progress** — prerequisites, `Database` protocol, `connect(url)`, migration runner and initial schema are built; `TimerRepository` next. Work is tracked as dev items (see
+Status: **cycle 1 complete (SQLite)** — `Database` protocol, `connect(url)`, migration runner, initial schema and `TimerRepository` are built. Postgres backend (cycle 2) remains. Work is tracked as dev items (see
 [[#Work items]]).
 
 ## Goals
@@ -70,6 +70,10 @@ Implemented (2026-12-08): `src/libs/db/base.py` (Protocol), `sqlite.py` (`SQLite
 
 - Methods along the lines of `save(timer)`, `get(id)`, `list_between(start, end)`, tag helpers.
 - Accepts a `Database`; **never imports a driver**. Swapping backends = one new adapter class.
+- Implemented (2026-12-08) in `app/repository.py`: `save`, `get`, `delete`, `list_between`
+  (half-open `[start, end)`, ordered by first start), `active`, `list_tags`. `save` replaces a
+  timer's segments and tag links inside one transaction. Tags are treated as a set (deduped,
+  loaded back sorted by name).
 - Owns conversion between `Timer` objects and rows (UUID ↔ `TEXT`, `datetime` ↔ ISO-8601).
 
 ## Portability rules
@@ -174,5 +178,5 @@ Build order:
 3. ✅ [[Timer model - UTC timestamps and derived fields]]
 4. ✅ [[DB protocol and connect-by-URL]]
 5. ✅ [[Schema and migration runner]]
-6. [[TimerRepository]]
+6. ✅ [[TimerRepository]]
 7. [[Postgres backend]] (cycle 2)
