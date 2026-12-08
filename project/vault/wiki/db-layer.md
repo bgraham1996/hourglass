@@ -9,7 +9,7 @@ tags: [design, architecture, db]
 
 *Design for hourglass persistence: SQLite first, with a clean path to Postgres later.*
 
-Status: **proposed** — nothing below is implemented yet. Work is tracked as dev items (see
+Status: **in progress** — prerequisites done (libs layout, transaction fix, `Timer` model); adapters/schema/repository not built yet. Work is tracked as dev items (see
 [[#Work items]]).
 
 ## Goals
@@ -97,9 +97,19 @@ CREATE TABLE timer_tags (
 );
 ```
 
-**Open question — pause/resume:** if timers can pause, add
-`timer_segments(timer_id, started_at, ended_at)` from the start; elapsed time = sum of segments,
-which beats maintaining a mutable running total.
+```sql
+CREATE TABLE timer_segments (
+  timer_id   TEXT NOT NULL REFERENCES timers(id) ON DELETE CASCADE,
+  started_at TEXT NOT NULL,              -- ISO-8601 UTC
+  ended_at   TEXT,                       -- NULL while the segment is open
+  PRIMARY KEY (timer_id, started_at)
+);
+```
+
+**Decided (2026-12-08) — pause/resume is supported.** The `Timer` model stores running time as
+segments, so `timer_segments` is part of the initial schema; elapsed = sum of segments. `timers`
+should carry `ended_at` (set on stop) — `started_at` is the first segment's start and can be
+derived. States: `new → running ⇄ paused → done`.
 
 Not stored: `seconds` / `minutes` / `hours` (derived from timestamps).
 
@@ -109,14 +119,15 @@ Not stored: `seconds` / `minutes` / `hours` (derived from timestamps).
 - A ~30-line runner: read `schema_version`, apply missing files in order, each inside a
   transaction, record each applied version. No Alembic.
 
-## Prerequisites found in the current code (2026-12-07)
+## Prerequisites found in the code (2026-12-07) — all resolved 2026-12-08
 
-- **Import path:** `libs/` was moved to `src/libs/` (uncommitted) but `pyproject.toml` still has
+- ✅ **Import path:** `libs/` was moved to `src/libs/` (uncommitted) but `pyproject.toml` still has
   `pythonpath = ["."]` → imports would be `src.libs.db`. Settle the location first.
-- **Transaction bug:** seed `SQLite.execute()` commits after every statement, so calling it inside
-  `with db.transaction():` commits mid-transaction and the rollback is ineffective. Split into a
-  non-committing execute vs. an auto-commit convenience.
-- **`Timer` model** (`src/timer.py`): uses naive `datetime.now()` — switch to
+- ✅ **Transaction bug:** seed `SQLite.execute()` commits after every statement, so calling it inside
+  `with db.transaction():` commits mid-transaction and the rollback is ineffective. Fixed by opening
+  connections with `autocommit=True` and issuing explicit `BEGIN`/`COMMIT`/`ROLLBACK` in
+  `transaction()`; `execute()` never commits itself.
+- ✅ **`Timer` model** (`src/timer.py`): uses naive `datetime.now()` — switch to
   `datetime.now(dt.UTC)` before anything is persisted; drop derived `seconds/minutes/hours`;
   `timer_name` duplicates `name`.
 
@@ -136,9 +147,9 @@ Not stored: `seconds` / `minutes` / `hours` (derived from timestamps).
 
 Build order:
 
-1. [[Settle libs location and import path]]
-2. [[Fix auto-commit in SQLite execute]]
-3. [[Timer model - UTC timestamps and derived fields]]
+1. ✅ [[Settle libs location and import path]]
+2. ✅ [[Fix auto-commit in SQLite execute]]
+3. ✅ [[Timer model - UTC timestamps and derived fields]]
 4. [[DB protocol and connect-by-URL]]
 5. [[Schema and migration runner]]
 6. [[TimerRepository]]

@@ -17,6 +17,7 @@ The app-facing persistence API: save, load and query timers and tags. It takes a
 - [ ] `save(timer)` (upsert via `ON CONFLICT … DO UPDATE`)
 - [ ] `get(id)`, `list_between(start, end)`
 - [ ] Tag helpers (get-or-create tag, attach/detach)
+- [ ] Save/load `Timer.segments` with the timer in one `transaction()`
 - [ ] Row ↔ `Timer` conversion (UUID ↔ TEXT, datetime ↔ ISO-8601 UTC)
 - [ ] Contract tests parametrised over backends (SQLite in-memory now)
 
