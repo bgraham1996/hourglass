@@ -18,7 +18,7 @@ code that exists now.
 ## What it is, in one paragraph
 
 hourglass is a pomodoro-style timer with two front-ends, a one-shot **CLI**
-(`uv run -m app start|pause|…`) and a live **Textual TUI** (`uv run -m app tui`), over a
+(`hourglass start|pause|…`) and a live **Textual TUI** (`hourglass tui`), over a
 shared SQLite database. The central design decision is that **the database is the only state**.
 No process holds a timer in memory between commands. Every action loads the active timer, applies
 one state transition to a plain `Timer` object, and saves it back in a single transaction. That
@@ -30,7 +30,7 @@ reopened without losing a running timer.
 ```mermaid
 flowchart TD
     subgraph FE["front-ends (app/)"]
-        MAIN["__main__.py<br/>adds src/ to sys.path"]
+        MAIN["hourglass script / __main__.py<br/>→ cli.main()"]
         CLI["cli.py<br/>argparse commands"]
         TUI["tui.py<br/>HourglassApp (Textual)"]
     end
@@ -66,9 +66,10 @@ flowchart TD
 Dependencies point inward, from the front-ends to the service, then the repository, then the
 model and the db library. Each layer has one job:
 
-- **`app/__main__.py`**: the `uv run -m app` entry point. `src/` is only on the path under pytest
-  (`pythonpath` in `pyproject.toml`), so it inserts `src/` into `sys.path` and then calls
-  `cli.main()`. This is a stopgap until the project is packaged.
+- **Entry points**: the `hourglass` console script (`[project.scripts]` → `app.cli:main`) and
+  `app/__main__.py` (for `uv run -m app`) both just call `cli.main()`. The hatchling wheel installs
+  `app/` as-is, and installs `src/timer.py` and `src/libs/` top-level as `timer` and `libs`, so the imports
+  resolve with no `sys.path` patching. Under pytest, `src/` comes from `pythonpath`.
 - **`app/cli.py`**: parses arguments, opens the database, builds the service, runs one command,
   prints the result and closes the database. It also holds the shared text formatting
   (`fmt_duration`, `fmt_local`, `describe`, `log_line`). It imports Textual only inside the
@@ -97,7 +98,7 @@ Unused so far, or worth knowing about:
 - The one upward arrow, **`tui → cli`** for formatting helpers, is a known wart. Moving those
   helpers into their own module would leave the CLI and TUI as independent peers.
 
-## Runtime flow: `uv run -m app pause`
+## Runtime flow: `hourglass pause`
 
 Every CLI command follows the same shape, and the TUI's key actions run steps 5–13 of it.
 
@@ -113,8 +114,8 @@ sequenceDiagram
     participant T as Timer
     participant DB as SQLiteDatabase
 
-    U->>M: uv run -m app pause
-    M->>C: main() with src/ on sys.path
+    U->>M: hourglass pause
+    M->>C: main()
     C->>D: open_database(args.db)
     D->>DB: connect(url) + migrate(app/migrations)
     C->>S: TimerService(TimerRepository(db, clock))

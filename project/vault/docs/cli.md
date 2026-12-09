@@ -8,13 +8,13 @@ tags: [cli, usage]
 
 *How to use hourglass from the command line.*
 
-Run from the project directory:
+Install once with `uv tool install --editable .` from the project directory. After that it runs from anywhere:
 
 ```bash
-uv run -m app <command> [options]
+hourglass <command> [options]
 ```
 
-Tip: `alias hg='uv run --project ~/dev/hourglass -m app'` lets you run it from anywhere.
+Inside the project, `uv run hourglass …` or `hourglass …` also work without installing.
 
 ## Commands
 
@@ -34,13 +34,13 @@ If several are ever active (e.g. old data), `pause`/`resume`/`stop`/`status` tak
 ## Example
 
 ```text
-$ uv run -m app start "write report" -m 50 -t work
+$ hourglass start "write report" -m 50 -t work
 started  write report [running] · elapsed 00:00 · remaining 50:00 · #work · id c636d4d1
-$ uv run -m app pause
+$ hourglass pause
 paused   write report [paused] · elapsed 12:04 · remaining 37:56 · #work · id c636d4d1
-$ uv run -m app resume
-$ uv run -m app stop
-$ uv run -m app log
+$ hourglass resume
+$ hourglass stop
+$ hourglass log
 timers for 2026-12-08
   09:00-10:05     50:00  write report  #work
   total 50:00 across 1 timer(s)

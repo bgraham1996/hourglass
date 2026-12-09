@@ -6,7 +6,7 @@ notification when time's up. Timers are saved to a local SQLite database, so the
 restarts and the CLI and TUI stay in step.
 
 ```text
-$ uv run -m app start "write report" -m 50 -t work
+$ hourglass start "write report" -m 50 -t work
 started  write report [running] · elapsed 00:00 · remaining 50:00 · #work · id c636d4d1
 ```
 
@@ -16,24 +16,23 @@ Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone <this repo> hourglass && cd hourglass
-uv sync
+uv tool install --editable .   # puts `hourglass` on PATH (~/.local/bin)
 ```
 
-Optional: run it from anywhere with an alias:
-
-```bash
-alias hg='uv run --project ~/dev/hourglass -m app'
-```
+The install is editable, so changes to the source take effect without reinstalling. Rerun
+the command after changing dependencies or `[project.scripts]`. Remove it with
+`uv tool uninstall hourglass`. Inside the project, `uv run hourglass …` and `uv run -m app …`
+also work.
 
 ## Use
 
 ```bash
-uv run -m app start [NAME] [-m MINUTES] [-t TAG]...   # default "focus", 25 min; -m 0 = open-ended
-uv run -m app status                                  # elapsed, remaining / OVER by, tags
-uv run -m app pause | resume | stop
-uv run -m app log [--date YYYY-MM-DD | --days N]      # what ran today (or a day / range), with totals
-uv run -m app tags
-uv run -m app tui [--no-notify]                       # the live view
+hourglass start [NAME] [-m MINUTES] [-t TAG]...   # default "focus", 25 min; -m 0 = open-ended
+hourglass status                                  # elapsed, remaining / OVER by, tags
+hourglass pause | resume | stop
+hourglass log [--date YYYY-MM-DD | --days N]      # what ran today (or a day / range), with totals
+hourglass tags
+hourglass tui [--no-notify]                       # the live view
 ```
 
 Only one timer can be active at a time. Paused time never counts toward elapsed time.
@@ -47,7 +46,7 @@ notifications for *Script Editor* in System Settings → Notifications).
 
 - Default: `~/.local/share/hourglass/hourglass.db` (or `$XDG_DATA_HOME/hourglass/`).
 - Override with `HOURGLASS_DB_URL` or `--db`, e.g.
-  `HOURGLASS_DB_URL=sqlite:///scratch.db uv run -m app tui`. Use a scratch file while trying
+  `HOURGLASS_DB_URL=sqlite:///scratch.db hourglass tui`. Use a scratch file while trying
   things out.
 - Times are stored in UTC and shown in local time. The schema is created and upgraded
   automatically on first run.
