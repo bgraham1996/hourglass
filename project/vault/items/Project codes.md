@@ -20,9 +20,9 @@ Each timer gets an optional **project code**, a field separate from tags. Tags s
   - an index on `timers(project_code)`
 - [ ] **Model:** add `Timer.project: str | None`.
 - [ ] **Repository:**
-  - Save and load `project_code`. Get-or-create the code on save, as `_tag_ids` does for tags, unless the codes are strict (open question).
+  - Save and load `project_code`. Get-or-create the code on save, as `_tag_ids` does for tags.
   - Add `list_projects()`.
-- [ ] **Normalise codes:** strip whitespace, and possibly upper-case them. Validate the format in one function, `normalise_project()`.
+- [ ] **Normalise codes:** codes are **free text**. Trim the whitespace, keep the case as typed, and treat an empty string as no project. This is one function, `normalise_project()`.
 - [ ] **CLI:**
   - `start ... -P/--project CODE`
   - `hourglass projects`: codes, names and total tracked time
@@ -39,10 +39,7 @@ Each timer gets an optional **project code**, a field separate from tags. Tags s
 # Decisions
 - **One code per timer, not a list.** That's what makes per-project totals add up. Anything with many values belongs in tags.
 - **The code itself is the key** (not a UUID), so it's readable in SQL and in other systems.
-
-# Open questions
-- **Code format:** free text, or validated (for example `^[A-Z][A-Z0-9-]*$`)?
-- **Creating codes:** created automatically on first use, or registered first (`hourglass projects add CODE "Name"`)?
+- **Free text, created on first use** (decided 2026-12-09). No format check and no separate registration step. A project's display `name` can be set later (`hourglass projects rename CODE "Name"`).
 
 # Dependencies
 ##### Depends on

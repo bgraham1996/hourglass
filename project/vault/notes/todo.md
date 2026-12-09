@@ -11,7 +11,7 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Answer the open questions in [[cycle-2-plan#Open questions (for Ben)]], then start with [[Project codes]]
+- [ ] Start cycle 2 with [[Project codes]]. Open questions answered 2026-12-09: [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
 
 ## Next (cycle 2, in build order)
 

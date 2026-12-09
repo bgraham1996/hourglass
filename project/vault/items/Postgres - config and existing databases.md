@@ -41,8 +41,8 @@ Choose the database in `config.toml`, and point hourglass safely at an **existin
   - config precedence and password masking (no database needed)
   - the schema-ownership refusal, `db init` and `search_path` isolation (a fake `public.timers` table stays untouched) against a real Postgres when `HOURGLASS_TEST_PG_URL` is set, skipped otherwise
 
-# Open questions
-- **External project lists:** should project codes be checked against an existing external table (for example `[database] projects_table = "public.projects"`)? This is a later follow-up, not in this item.
+# Later (not this cycle)
+- **External project lists:** check project codes against a table that already exists in the database, for example `[database] projects_table = "public.projects"`. Ben wants this eventually; it's deferred past cycle 2 (2026-12-09).
 
 # Dependencies
 ##### Depends on

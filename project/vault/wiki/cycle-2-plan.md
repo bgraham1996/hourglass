@@ -19,7 +19,7 @@ Status: **planned, nothing built yet** (2026-12-09). All items are `Cycle: "2"` 
 | 2 | [[Parallel timers]] | L | A master "session" timer with small child timers running inside it |
 | 3 | [[TUI - multi-timer view]] | L | Select, start, pause, resume and stop any of several timers in the TUI |
 | 4 | [[Free mode - pomodoro opt-in]] | S | Plain timers by default; the pomodoro cycle only when you switch it on |
-| 5 | [[Timer templates]] | M | Named presets (name, length, tags, project) for quick starts |
+| 5 | [[Timer templates]] | M | Named presets (name, length, tags, project) stored in the database, with defaults from the config file, and created from hourglass |
 | 6 | [[Activity heatmap]] | M | A GitHub-style grid of tracked time per day |
 | 7 | [[Postgres backend]] | M | A `PostgresDatabase` adapter behind the existing `Database` protocol |
 | 8 | [[Postgres - config and existing databases]] | M | Pick Postgres in the config file, including a database that already holds other tables |
@@ -55,8 +55,9 @@ If Postgres integration becomes urgent, it can move ahead. The cost is that ever
 |---|---|---|
 | `003_projects.sql` | [[Project codes]] | `projects (code PK, name, archived)` table and a nullable `timers.project_code` foreign key |
 | `004_timer_parent.sql` | [[Parallel timers]] | Nullable `timers.parent_id` referencing `timers(id)`, plus an index |
+| `005_templates.sql` | [[Timer templates]] | A `templates` table (key, name, minutes, tags, project, kind, child, quick key) |
 
-Templates live in the config file, not the database (see [[Timer templates]]), so they need no migration.
+The config file still supplies a few default templates. Those are read at startup and never written to the database (see [[Timer templates]]).
 
 ### What "tracked time" means once timers overlap
 
@@ -79,14 +80,14 @@ Several timers can now be active, so `pause`, `resume`, `stop` and `status` need
 
 ### Config file growth
 
-`app/config.py` gains three sections: `[mode]` ([[Free mode - pomodoro opt-in]]), `[templates.<key>]` ([[Timer templates]]) and `[database]` ([[Postgres - config and existing databases]]). The parsing stays as strict as it is now: unknown keys are errors.
+`app/config.py` gains three sections: `[mode]` ([[Free mode - pomodoro opt-in]]), `[templates.<key>]` defaults ([[Timer templates]]) and `[database]` ([[Postgres - config and existing databases]]). The parsing stays as strict as it is now: unknown keys are errors.
 
-## Open questions (for Ben)
+## Decisions (answered by Ben, 2026-12-09)
 
-1. **Nesting depth.** Is one level (a session with child timers) enough, or do you want children of children? The plan assumes one level.
-2. **Parallel top-level timers.** Besides a master with children, should two unrelated top-level timers be able to run side by side? The plan allows it and counts the overlap once.
-3. **Pausing the master.** When you pause the master, should its children pause too? The plan says yes, and resuming the master resumes the children it paused.
-4. **Project code format.** Should codes be free text (`hourglass`, `HG-12`), or validated, for example uppercase with an optional `-NN`? And should a new code be created automatically on first use, as tags are, or must it be registered first?
-5. **Templates: config file or database?** The plan uses the config file, which you can edit and keep in dotfiles. Templates in the database would follow you across machines through Postgres.
-6. **Postgres driver.** The `db` extra declares `psycopg2-binary`. The plan recommends switching to psycopg 3 (`psycopg[binary]`), which is current and maintained.
-7. **External project lists.** In an existing Postgres database, should project codes be checked against a table you already have (for example `public.projects`)? This is noted as a possible follow-up in [[Postgres - config and existing databases]].
+1. **Nesting depth:** one level. A master has children, and children have no children of their own.
+2. **Parallel top-level timers:** allowed. Unrelated top-level timers can run at the same time, and any overlap counts once in tracked time.
+3. **Pausing the master:** pauses its children too. Resuming the master resumes the children it paused.
+4. **Project codes:** free text, with whitespace trimmed and no format check. A new code is created automatically the first time it's used, the same way tags are.
+5. **Templates:** stored in the **database**, with a few **defaults in the config file**. hourglass can create new templates itself (`hourglass templates add`, "save as template" in the TUI). This replaces the earlier config-only plan and adds migration `005`.
+6. **Postgres driver:** psycopg 3 (`psycopg[binary]`).
+7. **External project lists:** wanted in the future, not now. It stays out of cycle 2.

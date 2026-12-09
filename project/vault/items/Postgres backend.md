@@ -16,7 +16,7 @@ A `PostgresDatabase` adapter implementing the `Database` Protocol, so hourglass 
 # Development Plan
 *Updated 2026-12-09 for the cycle 2 plan ([[cycle-2-plan]]). Config and existing-database targeting are split out into [[Postgres - config and existing databases]].*
 
-- [ ] **Driver:** build the adapter on **psycopg 3** (`psycopg[binary]`) rather than `psycopg2`, and update the `db` extra. This is open question 6 in [[cycle-2-plan]].
+- [ ] **Driver:** build the adapter on **psycopg 3** (`psycopg[binary]`) rather than `psycopg2`, and update the `db` extra (agreed 2026-12-09).
 - [ ] **Params and rows:** translate `:name` params to `%(name)s`, ignoring `::casts` and string literals. Return plain dicts (`dict_row`).
 - [ ] **Transactions:** `transaction()` has the same semantics as SQLite: nested blocks join the outer transaction, and `execute()` never commits on its own.
 - [ ] **Connection URLs:** wire `postgresql://` / `postgres://` into `connect(url)` in `src/libs/db/url.py`. It currently raises `NotImplementedError`.

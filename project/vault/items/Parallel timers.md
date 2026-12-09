@@ -24,9 +24,9 @@ Run a **master timer** (for example "morning work session" or "focus") with smal
   - `active()` returns parents before children, so callers can build the tree
 - [ ] **Service rules (`TimerService`):**
   - [ ] Remove the single-active check in `_end_active`. Starting a focus timer no longer refuses because something else is active.
-  - [ ] `start(..., parent=...)` creates a child. A parent must be an active, top-level timer: one level only, if Ben confirms.
+  - [ ] `start(..., parent=...)` creates a child. A parent must be an active, top-level timer. Nesting is **one level only** (decided).
   - [ ] **Stopping a parent** stops its active children first.
-  - [ ] **Pausing a parent** pauses its running children and records which ones it paused. **Resuming the parent** resumes only those. Open question.
+  - [ ] **Pausing a parent** pauses its running children and records which ones it paused. **Resuming the parent** resumes only those (decided).
   - [ ] A child can't be resumed while its parent is paused.
   - [ ] **Breaks:** a break pauses every running timer, and ending the break resumes them. This replaces "stop the focus timer" in [[Free mode - pomodoro opt-in]]. In pomodoro mode the current behaviour stays.
   - [ ] **Target choice** for commands that act on one timer: by `--id` prefix, then by `--name`, then the most recently started running timer (see [[cycle-2-plan#Which timer a CLI command acts on]]).
@@ -46,11 +46,10 @@ Run a **master timer** (for example "morning work session" or "focus") with smal
 # Decisions
 - **A parent link on `timers`**, not a separate sessions table. A session is just a timer, so it gets pause, plans, tags and project for free.
 - **Children don't add to tracked time.** The parent's running time is the total, and the children break it down.
-
-# Open questions
-- Are there **child timers deeper than one level**?
-- Can **unrelated top-level timers run at once**? The plan says yes, with the overlap counted once.
-- Should **pausing the parent cascade** to its children? The plan says yes.
+- **Answered 2026-12-09:**
+  - Nesting is one level.
+  - Unrelated top-level timers can run at the same time, with the overlap counted once.
+  - Pausing a parent pauses its children.
 
 # Dependencies
 ##### Depends on
