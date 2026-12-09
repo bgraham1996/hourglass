@@ -7,6 +7,7 @@
     hourglass log [--date YYYY-MM-DD | --days N]
     hourglass tags
     hourglass tui          # live view (Textual)
+    hourglass              # no command: the live view too (help if not on a terminal)
 
 Global `--db URL` overrides `HOURGLASS_DB_URL` / the default database file.
 Times are stored in UTC and shown in local time.
@@ -174,8 +175,16 @@ def _positive_days(value: str) -> int:
     return n
 
 
+def _isatty(stream: TextIO) -> bool:
+    try:
+        return stream.isatty()
+    except (AttributeError, ValueError):  # no isatty, or a closed stream
+        return False
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="hourglass", description="A pomodoro-style timer.")
+    parser = argparse.ArgumentParser(prog="hourglass", description="A pomodoro-style timer. "
+                                     "Run with no command to open the live view (same as `tui`).")
     parser.add_argument("--db", metavar="URL", help="database URL (overrides HOURGLASS_DB_URL)")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
 
@@ -230,8 +239,12 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], dt.datetime] = ut
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
-        parser.print_help(out)
-        return 0
+        # Bare `hourglass` opens the live view, but only on a real terminal: piped or
+        # captured output (scripts, tests) gets the help text instead of a TUI.
+        if not (_isatty(out) and sys.stdin.isatty()):
+            parser.print_help(out)
+            return 0
+        args = parser.parse_args([*(["--db", args.db] if args.db else []), "tui"])
 
     db = open_database(args.db)
     try:

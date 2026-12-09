@@ -34,6 +34,7 @@ hourglass pause | resume | stop
 hourglass log [--date YYYY-MM-DD | --days N]      # what ran today (or a day / range), with totals
 hourglass tags
 hourglass tui [--no-notify]                       # the live view
+hourglass                                         # no command: also the live view
 ```
 
 Only one timer can be active at a time. Paused time never counts toward elapsed time.

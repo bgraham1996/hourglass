@@ -9,7 +9,8 @@ tags: [tui, usage]
 *The live, keyboard-driven timer view.*
 
 ```bash
-hourglass tui              # or: tui --no-notify
+hourglass                  # bare command opens the live view
+hourglass tui              # same; or: tui --no-notify
 ```
 
 Shows the active timer as a big countdown with its name, state, plan, elapsed time and tags,

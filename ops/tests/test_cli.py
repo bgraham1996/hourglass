@@ -61,9 +61,30 @@ def test_fmt_duration():
     assert fmt_duration(dt.timedelta(hours=1, minutes=2, seconds=3)) == "1:02:03"
 
 
-def test_no_command_prints_help(run):
+def test_no_command_prints_help_when_not_a_terminal(run):
     code, out, _ = run()
     assert code == 0 and "start" in out
+
+
+class TTYOut(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.mark.parametrize("db_flag", [False, True])
+def test_no_command_opens_tui_on_a_terminal(tmp_path, clock, monkeypatch, db_flag):
+    import app.tui
+
+    calls = []
+    monkeypatch.setattr(app.tui, "run", lambda svc, **kw: calls.append((svc, kw)))
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    url = f"sqlite:///{tmp_path / 'bare.db'}"
+    if not db_flag:
+        monkeypatch.setenv("HOURGLASS_DB_URL", url)
+    argv = ["--db", url] if db_flag else []
+    assert main(argv, clock=clock, out=TTYOut(), err=io.StringIO()) == 0
+    assert len(calls) == 1 and calls[0][1] == {"desktop_notifications": True}
+    assert (tmp_path / "bare.db").exists()  # the --db / env database was the one opened
 
 
 def test_status_with_nothing_running(run):

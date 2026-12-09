@@ -27,7 +27,7 @@ Inside the project, `uv run hourglass …` or `hourglass …` also work without 
 | `stop` | Finish the active timer. |
 | `log [--date YYYY-MM-DD \| --days N]` | Timers that ran on a local day (default today) or the last N days, with total time (split into focus / breaks when there were breaks). |
 | `tags` | All known tags. |
-| `tui` | Open the live view — see [[docs/tui|TUI]]. |
+| `tui` | Open the live view — see [[docs/tui|TUI]]. Plain `hourglass` with no command does the same on a terminal; when output is piped it prints help instead. |
 
 Only **one timer can be active** at a time — `start` refuses while a focus timer is running or
 paused, and `break` refuses while on a break.

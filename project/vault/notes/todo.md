@@ -11,7 +11,7 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Pick from the TUI follow-up ideas (no-arg → TUI) or the [[Postgres backend]]
+- [ ] Pick the next feature: [[Break timers]] follow-ups (configurable lengths, cycle position in the TUI) or the [[Postgres backend]]
 
 ## Next
 
@@ -19,6 +19,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] Bare `hourglass` opens the TUI (help when not a terminal) — 2026-12-09
 - [x] [[Break timers]] — 2026-12-09
 - [x] Packaged as the `hourglass` command (`uv tool install --editable .`) — 2026-12-09
 - [x] TUI today's log panel — 2026-12-08
