@@ -52,7 +52,7 @@ notifications for *Script Editor* in System Settings → Notifications).
 
 ### Settings
 
-Timer lengths and the pomodoro cycle are read from `~/.config/hourglass/config.toml`
+Timer lengths, the pomodoro cycle and the TUI colours are read from `~/.config/hourglass/config.toml`
 (`$XDG_CONFIG_HOME/hourglass/`, or any path in `HOURGLASS_CONFIG`). Every key is optional:
 
 ```toml
@@ -61,7 +61,14 @@ focus_minutes = 25        # default `start` / new-timer length
 short_break_minutes = 5
 long_break_minutes = 15
 long_break_every = 4      # finished focus timers per long break
+
+[ui]
+theme = "hourglass"       # or "terminal" to follow your terminal's colour scheme
 ```
+
+`theme = "hourglass"` is the built-in dark palette. `theme = "terminal"` uses your terminal's
+own background, foreground and 16 ANSI colours instead (like lazygit), so the TUI matches
+whatever colour scheme the terminal has.
 
 `hourglass config` prints the settings in effect and the file it read. Its output is a valid
 config file, so `hourglass config > ~/.config/hourglass/config.toml` gives you a starting

@@ -195,3 +195,67 @@ def test_tui_new_dialog_and_cycle_use_settings(svc):
             assert app.screen.query_one("#minutes", Input).value == "50"
 
     asyncio.run(scenario())
+
+
+# ------------------------------------------------------------------ [ui] theme
+
+def test_sections_cover_every_setting():
+    from dataclasses import fields
+
+    from app.config import SECTIONS
+
+    assert sorted(k for keys in SECTIONS.values() for k in keys) == sorted(f.name for f in fields(Settings))
+
+
+def test_theme_setting():
+    assert Settings().theme == "hourglass"
+    assert parse_settings({"ui": {"theme": "terminal"}}) == Settings(theme="terminal")
+    s = Settings(50, 7.5, 30, 3, "terminal")
+    import tomllib
+
+    assert parse_settings(tomllib.loads(s.to_toml())) == s
+    assert '[ui]\ntheme = "terminal"' in s.to_toml()
+
+
+@pytest.mark.parametrize("data, match", [
+    ({"ui": {"theme": "solarized"}}, "must be one of 'hourglass', 'terminal'"),
+    ({"ui": {"theme": 1}}, "must be one of"),
+    ({"ui": {"colour": "x"}}, r"unknown key\(s\) \['colour'\] in \[ui\]"),
+    ({"ui": "terminal"}, r"\[ui\] must be a table"),
+])
+def test_invalid_theme(data, match):
+    with pytest.raises(ConfigError, match=match):
+        parse_settings(data)
+
+
+def test_cli_config_shows_theme(run):
+    assert '[ui]\ntheme = "hourglass"' in run("config")[1]
+
+
+@pytest.mark.parametrize("setting, textual_theme, ansi", [
+    ("hourglass", "hourglass", False),
+    ("terminal", "hourglass-terminal", True),
+])
+def test_tui_theme_follows_setting(clock, setting, textual_theme, ansi):
+    db = open_database("sqlite://")
+    svc = TimerService(TimerRepository(db, clock=clock), Settings(theme=setting))
+
+    class Quiet(HourglassApp):
+        def notify(self, *a, **kw) -> None:
+            pass
+
+    async def scenario():
+        app = Quiet(svc, notifier=None)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            assert app.theme == textual_theme
+            assert app.native_ansi_color is ansi  # ANSI theme: colours pass through to the terminal
+            svc.start("a"); app.sync()
+            await pilot.press("b")  # break state styles
+            await pilot.press("n")  # dialog styles
+            assert isinstance(app.screen, NewTimerScreen)
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        db.close()

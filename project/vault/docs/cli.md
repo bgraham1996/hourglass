@@ -64,6 +64,9 @@ focus_minutes = 25
 short_break_minutes = 5
 long_break_minutes = 15
 long_break_every = 4
+
+[ui]
+theme = "hourglass"   # or "terminal": follow the terminal's colours (see [[docs/tui|TUI]])
 ```
 
 The values above are the defaults. Unknown keys and invalid values are an error (`hourglass: …`,

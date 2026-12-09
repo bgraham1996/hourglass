@@ -34,7 +34,20 @@ bottom-right corner says what it is (`focus · running`, `short break · paused`
 | overrun | red (amber for an overrunning break) |
 | idle | grey |
 
-The theme can be switched for the session from the command palette (`ctrl+p` → themes).
+To use your terminal's own colour scheme instead (like lazygit), set it in the config file:
+
+```toml
+[ui]
+theme = "terminal"   # default "hourglass"
+```
+
+The `terminal` theme (`TERMINAL_THEME`) maps the same roles onto the terminal's 16 ANSI colours,
+using its default background and foreground: the accent is yellow, breaks green, paused blue,
+overrun red, and borders bright black. Because ANSI colours can't be lightened or blended, the
+CSS uses `hg-*` theme variables that both themes define, rather than `$panel-lighten-N`. In
+this theme the new-timer dialog hides the view behind it instead of dimming it.
+
+The theme can also be switched for the session from the command palette (`ctrl+p` → themes).
 
 Under the status line, the **cycle line** shows where you are in the pomodoro cycle: `●` a
 finished pomodoro, `◐` the one in progress, `○` still to go before the long break. For example,

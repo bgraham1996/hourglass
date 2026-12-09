@@ -20,7 +20,9 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Center, Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.theme import Theme
+from dataclasses import replace
+
+from textual.theme import BUILTIN_THEMES, Theme
 from textual.widgets import Button, Digits, Footer, Input, Label, ProgressBar, Static
 
 from app.cli import fmt_duration, log_line
@@ -34,9 +36,13 @@ TICK_SECONDS = 0.25  # redraw cadence (cheap: in-memory Timer)
 SYNC_SECONDS = 2.0   # DB re-read cadence (picks up changes made by the CLI)
 TODAY_ROWS = 6       # most recent timers shown in the today panel
 
-# A dark, low-chroma palette in the spirit of btop/lazygit: near-black background,
-# hairline panel borders, one warm "sand" accent, and state colours that only show
-# up where they mean something (break = green, paused = blue, overrun = red).
+# Two themes, picked by `[ui] theme` in the config (see app/config.py). Both define
+# the same `hg-*` variables, which the CSS uses instead of `$panel-lighten-N` etc.:
+# derived shades can't be computed from the terminal's ANSI colours.
+#
+# "hourglass": a dark, low-chroma palette in the spirit of btop/lazygit: near-black
+# background, hairline panel borders, one warm "sand" accent, and state colours that
+# only show up where they mean something (break = green, paused = blue, overrun = red).
 THEME = Theme(
     name="hourglass",
     primary="#E0A458",     # sand
@@ -61,8 +67,49 @@ THEME = Theme(
         "input-selection-background": "#E0A458 35%",
         "block-cursor-background": "#E0A458",
         "block-cursor-foreground": "#0E1116",
+        "hg-line": "#30363D",        # panel borders
+        "hg-track": "#21262D",       # empty part of the progress bar
+        "hg-bar": "#161B22",         # top bar background
+        "hg-on-accent": "#0E1116",   # text on the coloured badge
+        "hg-input": "#161B22",
+        "hg-input-focus": "#1C2128",
+        "hg-scrim": "#0E1116 70%",   # behind the new-timer dialog
     },
 )
+
+# "terminal": the same roles mapped onto the terminal's own 16 ANSI colours, with the
+# terminal's default background and foreground, so the view follows your terminal
+# colour scheme (as lazygit does). Built on Textual's ansi-dark theme.
+_ANSI = BUILTIN_THEMES["ansi-dark"]
+TERMINAL_THEME = replace(
+    _ANSI,
+    name="hourglass-terminal",
+    primary="ansi_yellow",
+    accent="ansi_yellow",
+    secondary="ansi_blue",
+    success="ansi_green",
+    warning="ansi_yellow",
+    error="ansi_red",
+    variables={
+        **_ANSI.variables,
+        "border": "ansi_yellow",
+        "border-blurred": "ansi_bright_black",
+        "footer-background": "ansi_default",
+        "footer-key-foreground": "ansi_yellow",
+        "footer-key-background": "ansi_default",
+        "footer-description-foreground": "ansi_bright_black",
+        "footer-item-background": "ansi_default",
+        "hg-line": "ansi_bright_black",
+        "hg-track": "ansi_bright_black",
+        "hg-bar": "ansi_default",
+        "hg-on-accent": "ansi_black",
+        "hg-input": "ansi_default",
+        "hg-input-focus": "ansi_default",
+        "hg-scrim": "ansi_default",
+    },
+)
+
+THEMES = {"hourglass": THEME, "terminal": TERMINAL_THEME}  # config value -> Textual theme
 
 
 def countdown_text(timer: Timer | None) -> str:
@@ -159,7 +206,7 @@ def _today_row(timer: Timer) -> str:
     line = escape(log_line(timer))
     if timer.state is not TimerState.DONE:
         return f"[b {'$success' if timer.kind.is_break else '$primary'}]{line}[/]"
-    return f"[$success 70%]{line}[/]" if timer.kind.is_break else line
+    return f"[dim $success]{line}[/]" if timer.kind.is_break else line
 
 
 # --------------------------------------------------------------------------- #
@@ -230,11 +277,11 @@ class HourglassApp(App[None]):
     Screen { align: center top; background: $background; }
 
     /* top bar: badge left, clock right (btop-ish) */
-    #topbar { dock: top; height: 1; background: $panel; }
-    #brand { width: auto; padding: 0 1; background: $primary; color: $background; text-style: bold; }
+    #topbar { dock: top; height: 1; background: $hg-bar; }
+    #brand { width: auto; padding: 0 1; background: $primary; color: $hg-on-accent; text-style: bold; }
     #topstate { width: 1fr; padding: 0 1; color: $text-muted; }
     #clock { width: auto; padding: 0 1; color: $text-muted; }
-    #topbar.idle #brand { background: $panel-lighten-2; color: $text-muted; }
+    #topbar.idle #brand { background: $hg-line; color: $foreground; }
     #topbar.break #brand { background: $success; }
     #topbar.paused #brand { background: $secondary; }
     #topbar.overrun #brand { background: $error; }
@@ -245,7 +292,7 @@ class HourglassApp(App[None]):
     /* panels: rounded hairline borders with the title set into the border */
     .panel {
         width: 100%; height: auto; padding: 0 1;
-        border: round $border-blurred;
+        border: round $hg-line;
         border-title-color: $text-muted; border-title-style: bold;
         border-subtitle-color: $text-muted;
     }
@@ -254,12 +301,12 @@ class HourglassApp(App[None]):
     #status { width: auto; max-width: 100%; margin: 1 0; }
     #progress { width: 100%; margin: 0 0 1 0; }
     #progress Bar { width: 1fr; }
-    #progress Bar > .bar--bar { color: $primary; background: $panel-lighten-1; }
-    #progress Bar > .bar--complete { color: $primary; background: $panel-lighten-1; }
+    #progress Bar > .bar--bar { color: $primary; background: $hg-track; }
+    #progress Bar > .bar--complete { color: $primary; background: $hg-track; }
     #progress PercentageStatus { color: $text-muted; }
 
     /* state colours: the whole timer panel follows the timer */
-    .idle #timer-panel { border: round $border-blurred; border-title-color: $text-muted; border-subtitle-color: $text-muted; }
+    .idle #timer-panel { border: round $hg-line; border-title-color: $text-muted; border-subtitle-color: $text-muted; }
     .idle #countdown { color: $text-muted; }
     .break #timer-panel { border: round $success; border-title-color: $success; border-subtitle-color: $success; }
     .break #countdown { color: $success; }
@@ -277,11 +324,11 @@ class HourglassApp(App[None]):
 
     Footer { background: $background; }
 
-    Toast { background: $panel; border-left: outer $primary; }
+    Toast { background: $hg-bar; border-left: outer $primary; }
     Toast.-error { border-left: outer $error; }
     Toast.-warning { border-left: outer $warning; }
 
-    NewTimerScreen { align: center middle; background: $background 70%; }
+    NewTimerScreen { align: center middle; background: $hg-scrim; }
     #dialog {
         width: 54; height: auto; padding: 0 2 1 2;
         border: round $primary; background: $background;
@@ -289,8 +336,8 @@ class HourglassApp(App[None]):
         border-subtitle-color: $text-muted;
     }
     #dialog .field { margin-top: 1; color: $text-muted; }
-    #dialog Input { background: $panel; }
-    #dialog Input:focus { background: $panel-lighten-1; }
+    #dialog Input { background: $hg-input; border-left: outer $hg-line; padding-left: 1; }
+    #dialog Input:focus { background: $hg-input-focus; border-left: outer $primary; }
     #buttons { height: auto; margin-top: 1; align-horizontal: right; }
     #buttons Button { margin-left: 2; min-width: 10; }
     """
@@ -307,8 +354,9 @@ class HourglassApp(App[None]):
 
     def __init__(self, service: TimerService, *, notifier: Notifier | None = desktop_notify) -> None:
         super().__init__()
-        self.register_theme(THEME)
-        self.theme = THEME.name
+        for theme in THEMES.values():
+            self.register_theme(theme)
+        self.theme = THEMES[service.settings.theme].name
         self.service = service
         self.notifier = notifier  # desktop notification on time-up; None disables
         self.timer: Timer | None = None
