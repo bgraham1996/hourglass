@@ -27,10 +27,10 @@ also work.
 ## Use
 
 ```bash
-hourglass start [NAME] [-m MIN] [-t TAG]... [-P CODE]  # default "focus", 25 min; -m 0 = open-ended
+hourglass start [NAME] [-m MIN] [-t TAG]... [-P CODE] [--sub | --in REF]  # default "focus", 25 min
 hourglass break [--short | --long] [-m MINUTES]   # 5-min break, or 15 min every 4th pomodoro (configurable)
-hourglass status                                  # elapsed, remaining / OVER by, tags
-hourglass pause | resume | stop
+hourglass status                                  # every active timer: elapsed, remaining / OVER by
+hourglass pause | resume | stop [--id ID | --name NAME]   # stop also takes --all
 hourglass log [--date YYYY-MM-DD | --days N] [-P CODE]  # what ran today (or a day / range), with totals
 hourglass tags
 hourglass projects                                # project codes with their total time
@@ -39,7 +39,19 @@ hourglass tui [--no-notify]                       # the live view
 hourglass                                         # no command: also the live view
 ```
 
-Only one timer can be active at a time. Paused time never counts toward elapsed time.
+Several timers can run at once. Start a master session and smaller timers inside it:
+
+```bash
+hourglass start "morning session" -m 0 -P HG
+hourglass start "review PR" --sub -m 20     # inside the newest running timer (or --in NAME)
+hourglass status                            # every active timer, children indented
+hourglass pause --name "morning session"    # its children pause (and later resume) with it
+hourglass stop --all
+```
+
+`pause`/`resume`/`stop` act on the most recently started timer unless you pass `--id` or `--name`.
+Totals don't double-count: a child's time is part of its master's. Paused time never counts toward
+elapsed time.
 
 A timer can carry one **project code** (`-P HG`, or the project field in the TUI's new-timer
 dialog) alongside its tags. Codes are free text and are created the first time you use them.
@@ -47,8 +59,9 @@ dialog) alongside its tags. Codes are free text and are created the first time y
 
 Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **long break**
 (15 min) after every 4 finished focus timers since the last long break (counted per local day).
-`break` stops an active focus timer first, and `start` ends an active break, so
-`start` → `break` → `start` → … works without separate `stop`s.
+`break` stops the current pomodoro and pauses everything else (a session waits out the break), and
+`start` ends an active break and resumes what it paused, so `start` → `break` → `start` → … works
+without separate `stop`s.
 
 **TUI keys:** `space`/`p` pause/resume · `s` stop · `n` new timer · `b` break · `l` show/hide today's log ·
 `q` quit. Quitting leaves the timer running. When the planned time is up, the terminal bell

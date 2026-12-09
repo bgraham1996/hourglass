@@ -200,15 +200,21 @@ def test_pause_resume_stop_and_alert(svc, clock):
     assert svc.current() is None
 
 
-def test_new_refused_while_active(svc):
-    svc.start("busy")
+def test_new_while_active_runs_both(svc, clock):
+    busy = svc.start("busy")
+    clock.advance(minutes=1)
 
     async def scenario(app, pilot):
         await pilot.press("n")
-        assert not isinstance(app.screen, NewTimerScreen)
-        assert app.notes[-1][0] == "warning"
+        assert isinstance(app.screen, NewTimerScreen)
+        app.screen.query_one("#name").value = "second"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "second" in status(app)
+        assert "+1 more active" in plain(app.query_one("#topstate", Static).content)
 
     drive(RecordingApp(svc), scenario)
+    assert svc.repo.get(busy.id).state is TimerState.RUNNING
 
 
 def test_sync_picks_up_changes_made_elsewhere(svc, clock):
@@ -423,5 +429,40 @@ def test_project_is_escaped_in_status(svc):
 
     async def scenario(app, pilot):
         assert "@[b]HG[/b]" in status(app)
+
+    drive(RecordingApp(svc), scenario)
+
+
+# ---------------------------------------------------------------- parallel timers
+
+def test_today_panel_indents_children_and_counts_them_once(clock, utc_local_time):
+    from app.tui import today_text
+
+    db = open_database("sqlite://")
+    svc = TimerService(TimerRepository(db, clock=clock))
+    master = svc.start("session", minutes=0); clock.advance(minutes=5)
+    svc.start("review", parent=master.id); clock.advance(minutes=20)
+    svc.stop(name="review"); clock.advance(minutes=35)
+    svc.stop()
+    text = plain(today_text(svc.today()))
+    db.close()
+    assert "2 timers" in text and "total 1:00:00" in text
+    lines = text.splitlines()
+    assert "session" in lines[1] and "└ review" in lines[2]
+
+
+def test_view_follows_the_timer_acted_on(svc, clock):
+    a = svc.start("a"); clock.advance(minutes=1)
+    b = svc.start("b"); clock.advance(minutes=1)
+
+    async def scenario(app, pilot):
+        assert "b" in status(app)
+        await pilot.press("space")          # pauses b, the one on screen
+        assert svc.repo.get(b.id).state is TimerState.PAUSED
+        assert svc.repo.get(a.id).state is TimerState.RUNNING
+        await pilot.press("s")              # stops b (still on screen)
+        assert svc.repo.get(b.id).state is TimerState.DONE
+        await pilot.pause()
+        assert "a" in status(app)           # the view falls back to the running one
 
     drive(RecordingApp(svc), scenario)

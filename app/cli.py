@@ -1,9 +1,11 @@
 """hourglass command-line interface (stdlib argparse).
 
     hourglass start "write report" -m 50 -t work -t writing -P HG
+    hourglass start "review PR" --sub          # inside the newest running timer (or --in REF)
     hourglass break [--short | --long] [-m MINUTES]
-    hourglass status
-    hourglass pause | resume | stop
+    hourglass status                           # every active timer, children indented
+    hourglass pause | resume | stop [--id PREFIX | --name NAME]   # default: the newest one
+    hourglass stop --all
     hourglass log [--date YYYY-MM-DD | --days N] [--project CODE]
     hourglass tags
     hourglass projects     # project codes with timer counts and total time
@@ -28,7 +30,7 @@ from typing import TextIO
 from app.config import ConfigError, config_path, load_settings
 from app.db import open_database
 from app.repository import TimerRepository
-from app.service import TimerError, TimerService
+from app.service import TimerError, TimerService, tracked_time, tree_order
 from timer import Timer, TimerKind, TimerState, normalise_project, utcnow
 
 
@@ -52,7 +54,7 @@ def fmt_local(value: dt.datetime | None) -> str:
     return "-" if value is None else value.astimezone().strftime("%H:%M")
 
 
-def describe(timer: Timer) -> str:
+def describe(timer: Timer, parent: Timer | None = None) -> str:
     parts = [f"{timer.name} [{timer.state}]", f"elapsed {fmt_duration(timer.elapsed)}"]
     if timer.planned_duration is not None:
         if timer.overrun:
@@ -64,32 +66,50 @@ def describe(timer: Timer) -> str:
         parts.append(f"@{timer.project}")
     if timer.tags:
         parts.append("#" + " #".join(timer.tags))
+    if parent is not None:
+        parts.append(f"in {parent.name}")
     parts.append(f"id {str(timer.id)[:8]}")
     return " · ".join(parts)
+
+
+def tree_lines(timers: list[Timer]) -> list[str]:
+    """`describe` lines for several timers, each child indented under its master."""
+    ids = {t.id for t in timers}
+    return [("  └ " if t.parent_id in ids else "") + describe(t) for t in tree_order(timers)]
 
 
 # --------------------------------------------------------------------------- #
 # commands
 # --------------------------------------------------------------------------- #
 
+def _report_changes(svc: TimerService, out: TextIO, before: dict) -> None:
+    """Print what a command did to the *other* timers: stopped, paused or resumed them."""
+    labels = {TimerState.DONE: "stopped", TimerState.PAUSED: "paused", TimerState.RUNNING: "resumed"}
+    for timer_id, state in before.items():
+        now = svc.repo.get(timer_id)
+        if now is not None and now.state is not state:
+            print(f"{labels[now.state]:<8} {describe(now)}", file=out)
+
+
 def _start_reporting(svc: TimerService, out: TextIO, start: Callable[[], Timer]) -> int:
-    """Run a start call, also reporting the timer it auto-stopped (a break, or the focus before a break)."""
-    before = svc.current()
+    """Run a start call, also reporting the timers it stopped, paused or resumed
+    (ending a break, or the pomodoro and the rest when a break starts)."""
+    before = {t.id: t.state for t in svc.active()}
     timer = start()
-    if before is not None:
-        stopped = svc.repo.get(before.id)
-        if stopped is not None and stopped.state is TimerState.DONE:
-            print(f"stopped  {describe(stopped)}", file=out)
-    print(f"started  {describe(timer)}", file=out)
+    _report_changes(svc, out, before)
+    parent = svc.repo.get(timer.parent_id) if timer.parent_id is not None else None
+    print(f"started  {describe(timer, parent)}", file=out)
     return 0
 
 
 def cmd_start(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
-    if args.minutes is None:  # not given: the configured focus length
-        return _start_reporting(svc, out, lambda: svc.start(args.name, tags=args.tag,
-                                                            project=args.project))
-    return _start_reporting(svc, out, lambda: svc.start(args.name, args.minutes, args.tag,
-                                                        project=args.project))
+    parent = None
+    if args.parent is not None or args.sub:
+        parent = svc.resolve_parent(args.parent).id
+    kwargs = {"tags": args.tag, "project": args.project, "parent": parent}
+    if args.minutes is not None:  # not given: the configured focus length
+        kwargs["minutes"] = args.minutes
+    return _start_reporting(svc, out, lambda: svc.start(args.name, **kwargs))
 
 
 def cmd_break(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
@@ -98,31 +118,48 @@ def cmd_break(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
 
 def _transition(action: str) -> Callable[[TimerService, argparse.Namespace, TextIO], int]:
     def run(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
-        timer = getattr(svc, action)(args.id)
         label = {"pause": "paused", "resume": "resumed", "stop": "stopped"}[action]
+        if getattr(args, "all", False):
+            stopped = svc.stop_all()
+            if not stopped:
+                raise TimerError("no active timer to stop")
+            for t in stopped:
+                print(f"{label:<8} {describe(t)}", file=out)
+            return 0
+        before = {t.id: t.state for t in svc.active()}
+        timer = getattr(svc, action)(args.id, args.name)
         print(f"{label:<8} {describe(timer)}", file=out)
+        before.pop(timer.id, None)
+        _report_changes(svc, out, before)  # its children, or what a finished break paused
         return 0
 
     return run
 
 
 def cmd_status(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
-    timer = svc.current(args.id)
-    print(describe(timer) if timer else "no active timer", file=out)
+    if args.id or args.name:
+        print(describe(svc.current(args.id, args.name)), file=out)
+        return 0
+    active = svc.active()
+    if not active:
+        print("no active timer", file=out)
+    for line in tree_lines(active):
+        print(line, file=out)
     return 0
 
 
-def log_line(t: Timer) -> str:
+def log_line(t: Timer, child: bool = False) -> str:
     """One timer as a log row: `09:00-09:25     25:00  name  @project  #tags  [state]`.
 
-    A timer that hasn't ended shows `09:30-now  ` so the columns stay aligned.
+    A timer that hasn't ended shows `09:30-now  ` so the columns stay aligned, and a
+    child timer's name is marked `└ ` so it reads as part of the master above it.
     """
     project = f"  @{t.project}" if t.project else ""
     tags = ("  #" + " #".join(t.tags)) if t.tags else ""
     state = "" if t.state is TimerState.DONE else f"  [{t.state}]"
     end = fmt_local(t.ended_at) if t.ended_at else "now"
     return (f"{fmt_local(t.started_at)}-{end:<5}  "
-            f"{fmt_duration(t.elapsed):>8}  {t.name}{project}{tags}{state}")
+            f"{fmt_duration(t.elapsed):>8}  {'└ ' if child else ''}{t.name}{project}{tags}{state}")
 
 
 def cmd_log(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
@@ -148,8 +185,9 @@ def cmd_log(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
         return 0
 
     print(f"timers for {label}", file=out)
-    for t in timers:
-        print(f"  {log_line(t)}", file=out)
+    ids = {t.id for t in timers}
+    for t in tree_order(timers):
+        print(f"  {log_line(t, child=t.parent_id in ids)}", file=out)
     print(f"  {totals_line(timers)}", file=out)
     if (by_project := projects_line(timers)) is not None:
         print(f"  {by_project}", file=out)
@@ -157,13 +195,17 @@ def cmd_log(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
 
 
 def totals_line(timers: list[Timer]) -> str:
-    """`total 35:00 across 2 timer(s)`, plus a focus/break split when there were breaks."""
-    total = sum((t.elapsed for t in timers), dt.timedelta())
+    """`total 35:00 across 2 timer(s)`, plus a focus/break split when there were breaks.
+
+    Totals are tracked time (`tracked_time`): children don't add to their master's
+    time, and overlapping timers count once.
+    """
+    total = tracked_time(timers)
     line = f"total {fmt_duration(total)} across {len(timers)} timer(s)"
     breaks = [t for t in timers if t.kind.is_break]
     if breaks:
-        rest = sum((t.elapsed for t in breaks), dt.timedelta())
-        line += f" · focus {fmt_duration(total - rest)} · breaks {fmt_duration(rest)}"
+        focus = tracked_time(t for t in timers if not t.kind.is_break)
+        line += f" · focus {fmt_duration(focus)} · breaks {fmt_duration(tracked_time(breaks))}"
     return line
 
 
@@ -172,10 +214,13 @@ def projects_line(timers: list[Timer]) -> str | None:
 
     None unless some timer has a project and there's more than one group to compare.
     """
-    totals: dict[str | None, dt.timedelta] = {}
+    groups: dict[str | None, list[Timer]] = {}
     for t in timers:
         if not t.kind.is_break:
-            totals[t.project] = totals.get(t.project, dt.timedelta()) + t.elapsed
+            groups.setdefault(t.project, []).append(t)
+    # Per project, tracked time again: a child counts in its own project when its
+    # master is in another one, so the groups can add up to more than the total.
+    totals = {code: tracked_time(group) for code, group in groups.items()}
     if len(totals) < 2 or set(totals) == {None}:
         return None
     ranked = sorted(totals.items(), key=lambda kv: (kv[0] is None, -kv[1], kv[0] or ""))
@@ -243,27 +288,38 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", metavar="URL", help="database URL (overrides HOURGLASS_DB_URL)")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
 
-    p = sub.add_parser("start", help="start a focus timer (ends an active break)")
+    p = sub.add_parser("start", help="start a focus timer (ends an active break; others keep running)")
     p.add_argument("name", nargs="?", default="focus", help="what you're working on")
     p.add_argument("-m", "--minutes", type=float, default=None,
                    help="planned length (default: focus_minutes from config, 25 out of the box; "
                         "0 = open-ended)")
     p.add_argument("-t", "--tag", action="append", default=[], help="tag (repeatable)")
     p.add_argument("-P", "--project", metavar="CODE",
-                   help="project code (free text; created the first time it's used)")
+                   help="project code (free text; created the first time it's used; "
+                        "a child inherits its master's)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--in", dest="parent", metavar="REF",
+                   help="start inside this running timer (id prefix or name)")
+    g.add_argument("--sub", action="store_true",
+                   help="start inside the most recently started running timer")
     p.set_defaults(func=cmd_start)
 
-    for action, help_text in (("pause", "pause the active timer"),
-                              ("resume", "resume the paused timer"),
-                              ("stop", "finish the active timer")):
+    for action, help_text in (("pause", "pause a timer (default: the newest running one)"),
+                              ("resume", "resume a timer (default: the newest paused one)"),
+                              ("stop", "finish a timer (default: the newest running one)")):
         p = sub.add_parser(action, help=help_text)
-        p.add_argument("--id", help="id prefix, if several timers are active")
+        target = p.add_mutually_exclusive_group()
+        target.add_argument("--id", help="pick the timer by id prefix")
+        target.add_argument("--name", help="pick the timer by its exact name")
+        if action == "stop":
+            target.add_argument("--all", action="store_true", help="stop every active timer")
         p.set_defaults(func=_transition(action))
 
-    p = sub.add_parser("break", help="take a break (stops the active focus timer)",
+    p = sub.add_parser("break", help="take a break (stops the current focus timer)",
                        description="Start a break: short by default, long after every N finished "
                                    "focus timers today (5 / 15 min and N=4 out of the box; see "
-                                   "`hourglass config`). An active focus timer is stopped first.")
+                                   "`hourglass config`). The newest focus timer is stopped first "
+                                   "and any others pause until the break ends.")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--short", dest="kind", action="store_const", const=TimerKind.SHORT_BREAK,
                    help="force a short break")
@@ -272,8 +328,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-m", "--minutes", type=float, help="override the break length")
     p.set_defaults(func=cmd_break, kind=None)
 
-    p = sub.add_parser("status", help="show the active timer")
-    p.add_argument("--id", help="id prefix, if several timers are active")
+    p = sub.add_parser("status", help="show the active timers")
+    target = p.add_mutually_exclusive_group()
+    target.add_argument("--id", help="show one timer, by id prefix")
+    target.add_argument("--name", help="show one timer, by its exact name")
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("log", help="list timers for a day or range")

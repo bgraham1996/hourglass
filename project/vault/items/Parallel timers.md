@@ -1,17 +1,49 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: Done
 Priority: 🔴
 Bucket: core
 Cycle: "2"
 DependsOn: 
-StartDate: 
-EndDate: 
+StartDate: 2026-12-09
+EndDate: 2026-12-09
 tags: [core, cli, db]
 ---
 # Summary
 Run a **master timer** (for example "morning work session" or "focus") with smaller, more specific **child timers** inside it ("review PR", "reply to emails"). This drops today's rule of one active timer at a time. It's one of the main reasons hourglass exists rather than using an off-the-shelf timer.
+
+# Outcome (2026-12-09)
+- **Schema:** `app/migrations/004_timer_parent.sql` adds `timers.parent_id` (indexed, `ON DELETE CASCADE`) and `timers.paused_by` (`ON DELETE SET NULL`). `paused_by` is what makes the cascades exact: it records which master or break paused a timer, so only those timers resume. A manual pause clears it.
+- **Model:** `Timer.parent_id` and `Timer.paused_by`. `resume()` at the same instant as the pause now reopens the zero-length segment instead of adding a second segment with the same start, which the segments table's primary key would reject.
+- **Repository:** saves and loads both fields. Adds `children(parent_id)`. `active()` is ordered by first start.
+- **Service (`TimerService`):**
+  - The one-active-timer rule is gone.
+  - `start(..., parent=)` creates a child. The master must be a running, top-level focus timer; nesting is one level. The child inherits the master's project.
+  - `resolve_parent(ref)` finds the master: the newest running top-level timer by default, otherwise by id prefix or name.
+  - Cascades: stopping a master stops its children. Pausing a master pauses its running children, and resuming it resumes exactly those. A child can't be resumed while its master is paused.
+  - `find(id_prefix, name, action=)` picks the target: the newest timer the action applies to, falling back to the newest active timer so the error explains why. `current()` uses it and no longer raises on several active.
+  - `stop_all()`.
+  - Breaks (pomodoro behaviour): stop the current pomodoro (the newest non-master focus timer) and pause everything else, with `paused_by` set to the break. Ending the break resumes those timers. A child whose master was re-paused by hand waits for its master instead.
+  - `pomodoros_since_long_break` skips masters.
+  - Pure `tracked_time()` (the union of top-level running intervals) and `tree_order()`.
+- **CLI:**
+  - `start --sub | --in REF`
+  - `pause/resume/stop/status --name`, and `stop --all`
+  - `status` prints a tree, and `log` indents children (`└ review`)
+  - Every command reports what it did to other timers (`paused   review`, `resumed  session`)
+  - Totals and the `by project` line use `tracked_time`
+- **TUI (minimal; the full view is [[TUI - multi-timer view]]):**
+  - It shows `service.current()` and acts on that timer by id.
+  - `n` starts a timer alongside the others instead of refusing.
+  - The top bar shows `+N more active`.
+  - The today panel indents children, and its total is tracked time.
+- **Tests:** `ops/tests/test_parallel.py` (34), 1 in `test_timer.py` and 2 in `test_tui.py`. 5 old one-timer tests were rewritten for the new rules. The suite is 264.
+
+**Left for [[TUI - multi-timer view]]:**
+- selecting between timers
+- a child key (`c`)
+- alerts for timers that aren't on screen (today only the timer on screen alerts)
 
 # Development Plan
 - [ ] **Schema:** add `004_timer_parent.sql`:

@@ -112,3 +112,10 @@ def test_load_timer_sets_name_and_flattens_tags():
 
 def test_ids_are_unique():
     assert Timer().id != Timer().id
+
+
+def test_resume_at_the_instant_of_pausing_reopens_the_segment():
+    now = dt.datetime(2026, 12, 8, 9, 0, tzinfo=dt.UTC)
+    t = Timer(clock=lambda: now)
+    t.start(); t.pause(); t.resume()
+    assert len(t.segments) == 1 and t.segments[0].ended_at is None

@@ -1,15 +1,30 @@
-"""TimerService — the timer use-cases shared by the CLI and (later) the TUI.
+"""TimerService — the timer use-cases shared by the CLI and the TUI.
 
-Each call loads state from the repository, applies one `Timer` transition, and
-saves it back, so separate CLI invocations behave like one long-running app.
-Front-ends only translate input/output; rules like "one active timer at a time"
-live here.
+Each call loads state from the repository, applies `Timer` transitions, and saves
+them back, so separate CLI invocations behave like one long-running app.
+Front-ends only translate input/output; the rules live here:
+
+- **Parallel timers.** Any number of timers can be active. A timer can run inside
+  a *master* (`parent_id`); nesting is one level, and a master must be a running,
+  top-level focus timer when a child starts in it.
+- **Cascades.** Stopping a master stops its children. Pausing a master pauses its
+  running children (`paused_by` = the master), and resuming it resumes exactly
+  those. A child can't be resumed while its master is paused.
+- **Breaks (pomodoro behaviour).** A break stops the current pomodoro (the newest
+  active focus timer that isn't a master) and pauses everything else that's
+  running (`paused_by` = the break). Ending the break — stopping it, or starting a
+  focus timer — resumes what it paused.
+- **Targets.** pause/resume/stop act on a timer picked by id prefix, by name, or
+  by default the most recently started timer the action applies to.
+- **Tracked time** counts top-level timers only, with overlaps counted once
+  (`tracked_time`): children break a master's time down, they don't add to it.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Iterable
+from uuid import UUID
 
 from app.config import Settings
 from app.repository import ProjectSummary, TimerRepository
@@ -26,16 +41,80 @@ _UNSET = object()  # "use the configured default" for start(minutes=...)
 
 BREAK_NAMES = {TimerKind.SHORT_BREAK: "short break", TimerKind.LONG_BREAK: "long break"}
 
+RUNNING, PAUSED = TimerState.RUNNING, TimerState.PAUSED
+
 
 def pomodoros_since_long_break(timers: Iterable[Timer]) -> int:
-    """Finished focus timers after the last long break in `timers` (ordered by start)."""
+    """Finished focus timers after the last long break in `timers` (ordered by start).
+
+    Masters (timers with children in the list) don't count: their children are the
+    pomodoros.
+    """
+    timers = list(timers)
+    masters = {t.parent_id for t in timers if t.parent_id is not None}
     count = 0
-    for t in reversed(list(timers)):
+    for t in reversed(timers):
         if t.kind is TimerKind.LONG_BREAK:
             break
-        if t.kind is TimerKind.FOCUS and t.state is TimerState.DONE:
+        if t.kind is TimerKind.FOCUS and t.state is TimerState.DONE and t.id not in masters:
             count += 1
     return count
+
+
+def tree_order(timers: Iterable[Timer]) -> list[Timer]:
+    """Each top-level timer followed by its children, keeping the given order otherwise.
+
+    A child whose master isn't in `timers` is treated as top-level.
+    """
+    timers = list(timers)
+    ids = {t.id for t in timers}
+    children: dict[UUID, list[Timer]] = {}
+    for t in timers:
+        if t.parent_id in ids:
+            children.setdefault(t.parent_id, []).append(t)
+    ordered: list[Timer] = []
+    for t in timers:
+        if t.parent_id not in ids:
+            ordered.append(t)
+            ordered.extend(children.get(t.id, []))
+    return ordered
+
+
+def tracked_time(timers: Iterable[Timer]) -> dt.timedelta:
+    """Running time of the top-level timers in `timers`, with overlaps counted once.
+
+    Children whose master is in `timers` are skipped (the master's time covers
+    them); a child listed without its master counts as top-level.
+    """
+    timers = list(timers)
+    ids = {t.id for t in timers}
+    spans = []
+    for t in timers:
+        if t.parent_id in ids:
+            continue
+        now = t.clock()
+        spans += [(s.started_at, s.ended_at or now) for s in t.segments]
+    total = dt.timedelta()
+    cur_start = cur_end = None
+    for start, end in sorted(spans):
+        if cur_end is None or start > cur_end:
+            if cur_end is not None:
+                total += cur_end - cur_start
+            cur_start, cur_end = start, end
+        else:
+            cur_end = max(cur_end, end)
+    if cur_end is not None:
+        total += cur_end - cur_start
+    return total
+
+
+def _ids(timers: Iterable[Timer]) -> str:
+    return ", ".join(f"{str(t.id)[:8]} ({t.name})" for t in timers)
+
+
+def _newest(timers: Iterable[Timer]) -> Timer | None:
+    """The most recently started timer; on a tie, a child beats its master."""
+    return max(timers, key=lambda t: (t.started_at, t.parent_id is not None), default=None)
 
 
 class TimerError(Exception):
@@ -53,20 +132,71 @@ class TimerService:
 
     # ------------------------------------------------------------- queries
 
-    def current(self, id_prefix: str | None = None) -> Timer | None:
-        """The active (running/paused) timer, optionally chosen by id prefix.
+    def active(self) -> list[Timer]:
+        """Every running or paused timer, masters followed by their children."""
+        return tree_order(self.repo.active())
 
-        Raises `TimerError` if several are active and no prefix disambiguates.
+    def find(self, id_prefix: str | None = None, name: str | None = None, *,
+             action: str | None = None) -> Timer | None:
+        """Pick one active timer: by id prefix, else by exact name, else a default.
+
+        The default is the most recently started timer that `action` applies to
+        ("pause": running ones; "resume": paused ones whose master isn't paused;
+        otherwise running ones first). If none qualifies, the newest active timer
+        is returned so the caller reports why the action doesn't apply. None only
+        when nothing is active. Ambiguous ids or names raise `TimerError`.
         """
         active = self.repo.active()
         if id_prefix:
-            active = [t for t in active if str(t.id).startswith(id_prefix)]
-            if not active:
+            matches = [t for t in active if str(t.id).startswith(id_prefix)]
+            if not matches:
                 raise TimerError(f"no active timer with id starting {id_prefix!r}")
-        if len(active) > 1:
-            ids = ", ".join(f"{str(t.id)[:8]} ({t.name})" for t in active)
-            raise TimerError(f"several active timers — pick one with --id: {ids}")
-        return active[0] if active else None
+            if len(matches) > 1:
+                raise TimerError(f"several active timers match id {id_prefix!r}: {_ids(matches)}")
+            return matches[0]
+        if name:
+            matches = [t for t in active if t.name == name]
+            if not matches:
+                raise TimerError(f"no active timer named {name!r}")
+            if len(matches) > 1:
+                raise TimerError(f"several active timers are named {name!r} — pick one with --id: "
+                                 f"{_ids(matches)}")
+            return matches[0]
+
+        by_id = {t.id: t for t in active}
+        running = [t for t in active if t.state is RUNNING]
+        if action == "pause":
+            pool = running
+        elif action == "resume":
+            pool = [t for t in active if t.state is PAUSED and not self._master_paused(t, by_id)]
+        else:
+            pool = running
+        return _newest(pool) or _newest(active)
+
+    def current(self, id_prefix: str | None = None, name: str | None = None) -> Timer | None:
+        """The timer to show or act on: see `find` (running timers first)."""
+        return self.find(id_prefix, name)
+
+    def resolve_parent(self, ref: str | None = None) -> Timer:
+        """The master for a new child timer: by id prefix or name, or by default the
+        most recently started running top-level focus timer."""
+        masters = [t for t in self.repo.active() if t.parent_id is None and t.kind is TimerKind.FOCUS]
+        if ref is None:
+            parent = _newest(t for t in masters if t.state is RUNNING)
+            if parent is None:
+                raise TimerError("no running timer to start inside — start one first")
+            return parent
+        active = self.repo.active()
+        by_id = [t for t in active if str(t.id).startswith(ref)]
+        if len(by_id) == 1:
+            return by_id[0]
+        by_name = [t for t in active if t.name == ref]
+        if len(by_name) == 1:
+            return by_name[0]
+        if len(by_id) > 1 or len(by_name) > 1:
+            raise TimerError(f"several active timers match {ref!r} — use an id prefix: "
+                             f"{_ids(by_id or by_name)}")
+        raise TimerError(f"no active timer with id or name {ref!r}")
 
     def log(self, start: dt.datetime, end: dt.datetime) -> list[Timer]:
         return self.repo.list_between(start, end)
@@ -101,72 +231,179 @@ class TimerService:
     # ------------------------------------------------------------ commands
 
     def start(self, name: str = "focus", minutes: float | None = _UNSET,  # type: ignore[assignment]
-              tags: Iterable[str] = (), project: str | None = None) -> Timer:
-        """Start a new focus timer. `minutes` defaults to `settings.focus_minutes`;
-        None or 0 means open-ended (no plan). `project` is a free-text project code
-        (trimmed; blank means none), created on first use.
+              tags: Iterable[str] = (), project: str | None = None,
+              parent: UUID | None = None) -> Timer:
+        """Start a focus timer. `minutes` defaults to `settings.focus_minutes`; None or 0
+        means open-ended (no plan). `project` is a free-text project code (trimmed; blank
+        means none), created on first use. `parent` starts it inside that master, which
+        must be a running, top-level focus timer; the child inherits its project unless
+        one is given.
 
-        An active break is ended first ("back to work"); an active focus timer is an error.
+        Other active timers are left alone. An active break is ended first ("back to
+        work"), which resumes whatever the break paused.
         """
-        self._end_active(TimerKind.SHORT_BREAK, TimerKind.LONG_BREAK)
-        if minutes is _UNSET:
-            minutes = self.settings.focus_minutes
-        return self._start(TimerKind.FOCUS, name, minutes, tags, project)
+        with self.repo.db.transaction():
+            self._end_breaks()
+            master = self._check_parent(parent) if parent is not None else None
+            if minutes is _UNSET:
+                minutes = self.settings.focus_minutes
+            project = normalise_project(project)
+            if master is not None and project is None:
+                project = master.project
+            return self._start(TimerKind.FOCUS, name, minutes, tags, project, master)
 
     def start_break(self, kind: TimerKind | None = None, minutes: float | None = None) -> Timer:
         """Start a break: short or long (default: `next_break_kind()`), with that kind's
         configured length unless `minutes` is given.
 
-        An active focus timer is stopped first ("time's up, take a break"), so it counts
-        toward the long-break cycle; an active break is an error.
+        The current pomodoro — the newest active focus timer that isn't a master — is
+        stopped first, so it counts toward the long-break cycle. Everything else that's
+        running is paused until the break ends. An active break is an error.
         """
         if kind is not None and not kind.is_break:
             raise ValueError(f"not a break kind: {kind}")
-        self._end_active(TimerKind.FOCUS)
-        kind = kind or self.next_break_kind()
-        return self._start(kind, BREAK_NAMES[kind], minutes or self.break_minutes(kind), ())
+        with self.repo.db.transaction():
+            active = self.repo.active()
+            if (brk := next((t for t in active if t.kind.is_break), None)) is not None:
+                raise TimerError(f"'{brk.name}' is already {brk.state} ({str(brk.id)[:8]}) "
+                                 "— stop it first")
+            pomodoro = _newest(t for t in active
+                               if t.kind is TimerKind.FOCUS and not self._is_master(t))
+            if pomodoro is not None:
+                self._stop_tree(pomodoro)
+            kind = kind or self.next_break_kind()
+            brk = self._start(kind, BREAK_NAMES[kind], minutes or self.break_minutes(kind), ())
+            for t in self.repo.active():
+                if t.state is RUNNING and t.id != brk.id:
+                    t.pause()
+                    t.paused_by = brk.id
+                    self.repo.save(t)
+            return brk
 
-    def _end_active(self, *kinds: TimerKind) -> None:
-        """Stop the single active timer if it's one of `kinds`; refuse if anything else is active."""
-        active = self.repo.active()
-        if len(active) == 1 and active[0].kind in kinds:
-            active[0].stop()
-            self.repo.save(active[0])
-        elif active:
-            t = active[0]
-            raise TimerError(
-                f"'{t.name}' is already {t.state} ({str(t.id)[:8]}) — stop it first"
-            )
+    def pause(self, id_prefix: str | None = None, name: str | None = None) -> Timer:
+        """Pause a timer; a master's running children pause with it."""
+        with self.repo.db.transaction():
+            timer = self._target("pause", id_prefix, name)
+            self._apply(timer, "pause")
+            timer.paused_by = None  # paused by hand: never resumed automatically
+            self.repo.save(timer)
+            for child in self._active_children(timer):
+                if child.state is RUNNING:
+                    child.pause()
+                    child.paused_by = timer.id
+                    self.repo.save(child)
+            return timer
 
-    def _start(self, kind: TimerKind, name: str, minutes: float | None, tags: Iterable[str],
-               project: str | None = None) -> Timer:
-        planned = dt.timedelta(minutes=minutes) if minutes else None
-        timer = Timer(name=name, tags=list(tags), planned_duration=planned, kind=kind,
-                      project=normalise_project(project), clock=self.repo.clock)
-        timer.start()
-        self.repo.save(timer)
-        return timer
+    def resume(self, id_prefix: str | None = None, name: str | None = None) -> Timer:
+        """Resume a timer, and the children that were paused along with it."""
+        with self.repo.db.transaction():
+            timer = self._target("resume", id_prefix, name)
+            if timer.parent_id is not None and timer.state is PAUSED:
+                master = self.repo.get(timer.parent_id)
+                if master is not None and master.state is PAUSED:
+                    raise TimerError(f"'{master.name}' is paused — resume it first "
+                                     "(its children resume with it)")
+            self._apply(timer, "resume")
+            timer.paused_by = None
+            self.repo.save(timer)
+            self._release(timer.id)
+            return timer
 
-    def pause(self, id_prefix: str | None = None) -> Timer:
-        return self._transition("pause", id_prefix)
+    def stop(self, id_prefix: str | None = None, name: str | None = None) -> Timer:
+        """Stop a timer. A master's children stop with it; a break's paused timers resume."""
+        with self.repo.db.transaction():
+            timer = self._target("stop", id_prefix, name)
+            if timer.state not in (RUNNING, PAUSED):
+                self._apply(timer, "stop")  # raises the usual "cannot stop" error
+            self._stop_tree(timer)
+            return timer
 
-    def resume(self, id_prefix: str | None = None) -> Timer:
-        return self._transition("resume", id_prefix)
+    def stop_all(self) -> list[Timer]:
+        """Stop every active timer (nothing is resumed). Returns them, masters first."""
+        with self.repo.db.transaction():
+            stopped = self.active()
+            for t in stopped:
+                t.stop()
+                t.paused_by = None
+                self.repo.save(t)
+            return stopped
 
-    def stop(self, id_prefix: str | None = None) -> Timer:
-        return self._transition("stop", id_prefix)
+    # ------------------------------------------------------------- helpers
 
-    def _transition(self, action: str, id_prefix: str | None) -> Timer:
-        timer = self.current(id_prefix)
+    def _target(self, action: str, id_prefix: str | None, name: str | None) -> Timer:
+        timer = self.find(id_prefix, name, action=action)
         if timer is None:
             raise TimerError(f"no active timer to {action}")
+        return timer
+
+    @staticmethod
+    def _apply(timer: Timer, action: str) -> None:
         try:
             getattr(timer, action)()
         except ValueError as exc:  # invalid transition, e.g. pausing a paused timer
             raise TimerError(str(exc)) from exc
+
+    @staticmethod
+    def _master_paused(timer: Timer, by_id: dict[UUID, Timer]) -> bool:
+        master = by_id.get(timer.parent_id) if timer.parent_id is not None else None
+        return master is not None and master.state is PAUSED
+
+    def _is_master(self, timer: Timer) -> bool:
+        """A top-level timer that has (or had) children: a session, not a pomodoro."""
+        return timer.parent_id is None and bool(self.repo.children(timer.id))
+
+    def _active_children(self, timer: Timer) -> list[Timer]:
+        return [c for c in self.repo.children(timer.id) if c.state in (RUNNING, PAUSED)]
+
+    def _check_parent(self, parent_id: UUID) -> Timer:
+        master = self.repo.get(parent_id)
+        if master is None or master.state not in (RUNNING, PAUSED):
+            raise TimerError("can only start inside an active timer")
+        if master.parent_id is not None:
+            raise TimerError(f"'{master.name}' is itself inside another timer — "
+                             "timers nest one level only")
+        if master.kind.is_break:
+            raise TimerError("can't start a timer inside a break")
+        if master.state is not RUNNING:
+            raise TimerError(f"'{master.name}' is paused — resume it before starting inside it")
+        return master
+
+    def _stop_tree(self, timer: Timer) -> None:
+        """Stop `timer` and its active children; if it's a break, resume what it paused."""
+        for child in self._active_children(timer):
+            child.stop()
+            child.paused_by = None
+            self.repo.save(child)
+        timer.stop()
+        timer.paused_by = None
+        self.repo.save(timer)
+        if timer.kind.is_break:
+            self._release(timer.id)
+
+    def _release(self, paused_by: UUID) -> None:
+        """Resume the timers `paused_by` paused (masters before children). A child whose
+        master is still paused stays paused, now waiting on its master instead."""
+        waiting = [t for t in self.active() if t.state is PAUSED and t.paused_by == paused_by]
+        for t in waiting:
+            master = self.repo.get(t.parent_id) if t.parent_id is not None else None
+            if master is not None and master.state is PAUSED:
+                t.paused_by = master.id
+            else:
+                t.resume()
+                t.paused_by = None
+            self.repo.save(t)
+
+    def _end_breaks(self) -> None:
+        for t in self.repo.active():
+            if t.kind.is_break:
+                self._stop_tree(t)
+
+    def _start(self, kind: TimerKind, name: str, minutes: float | None, tags: Iterable[str],
+               project: str | None = None, parent: Timer | None = None) -> Timer:
+        planned = dt.timedelta(minutes=minutes) if minutes else None
+        timer = Timer(name=name, tags=list(tags), planned_duration=planned, kind=kind,
+                      project=normalise_project(project),
+                      parent_id=None if parent is None else parent.id, clock=self.repo.clock)
+        timer.start()
         self.repo.save(timer)
         return timer
-
-
-__all__ = ["pomodoros_since_long_break", "BREAK_NAMES", "DEFAULT_MINUTES", "LONG_BREAK_EVERY", "LONG_BREAK_MINUTES",
-           "SHORT_BREAK_MINUTES", "TimerError", "TimerKind", "TimerService", "TimerState"]

@@ -28,7 +28,8 @@ spent time on. It's a personal tool: one user, one machine, data in a local SQLi
 - **Persistent and shared:** a timer started in one terminal can be paused from another. Quitting
   the TUI doesn't stop it.
 
-Only one timer is active at a time.
+Several timers can run at once: a master session with child timers inside it (`--sub`), or
+unrelated timers side by side. Totals count a child's time once, as part of its master.
 
 ## Guides
 

@@ -117,8 +117,8 @@ def test_errors_go_to_stderr_with_exit_1(run):
     code, out, err = run("pause")
     assert code == 1 and out == "" and "no active timer to pause" in err
 
-    run("start", "a")
-    code, _, err = run("start", "b")
+    run("break")
+    code, _, err = run("break")
     assert code == 1 and "already running" in err
 
 

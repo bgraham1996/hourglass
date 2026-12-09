@@ -77,9 +77,12 @@ model and the db library. Each layer has one job:
 - **`app/tui.py`**: `HourglassApp`, a live view of the same service. It redraws from memory every
   0.25 s, re-reads the database every 2 s, and posts alerts (terminal bell, pop-up message,
   desktop notification) once per timer.
-- **`app/service.py`**: `TimerService` holds the use-cases and the product rules: only one active
-  timer at a time, the 25-minute default, choosing a timer by `--id` prefix, and turning invalid
-  transitions into a `TimerError` for display. It runs SQL only through the repository.
+- **`app/service.py`**: `TimerService` holds the use-cases and the product rules: parallel timers
+  (masters and one level of children, with stop/pause cascades), breaks that stop the current
+  pomodoro and pause the rest, picking a target timer (id prefix, name, or the newest one the
+  action applies to), the 25-minute default, and turning invalid transitions into a `TimerError`
+  for display. Pure helpers `tracked_time()`, `tree_order()` and `pomodoros_since_long_break()`
+  are shared with the CLI and TUI. It runs SQL only through the repository.
 - **`app/repository.py`**: `TimerRepository`. It owns every SQL statement and every conversion
   between a `Timer` and database rows.
 - **`app/db.py`**: hourglass's database settings. It picks the URL (`--db`, then
@@ -185,6 +188,8 @@ classDiagram
         +Optional~datetime~ ended_at
         +TimerKind kind
         +Optional~str~ project
+        +Optional~UUID~ parent_id
+        +Optional~UUID~ paused_by
         +Callable clock
         +start()
         +pause()
@@ -217,12 +222,23 @@ classDiagram
     Timer "1" *-- "0..*" Segment : segments
     Timer --> TimerState
     Timer --> TimerKind
+    Timer "0..1" o-- "0..*" Timer : parent_id
 ```
 
+**Parallel timers.** Any number of timers can be active. `parent_id` puts a timer inside a
+*master*; nesting is one level, and a master must be a running, top-level focus timer when a child
+starts in it. `paused_by` records which timer paused this one automatically (a master that was
+paused, or a break), so resuming that master or ending that break resumes exactly those timers. A
+manual pause clears it, so it is never undone automatically. `tracked_time()` counts only top-level
+timers (children whose master is in the list are skipped) and merges overlapping intervals; it
+drives every total.
+
 **Breaks** are ordinary timers with a break `kind`. The pomodoro rules live in `TimerService`:
-`start_break()` stops an active focus timer, then picks `next_break_kind()`. That is a long break
-once `pomodoros_since_long_break()` (finished focus timers today since the last long break)
-reaches `LONG_BREAK_EVERY` (4), and a short break otherwise. `start()` ends an active break.
+`start_break()` stops the current pomodoro (the newest active focus timer that isn't a master),
+picks `next_break_kind()`, and pauses everything else that's running with `paused_by` set to the
+break. That is a long break once `pomodoros_since_long_break()` (finished focus timers today since
+the last long break, masters excluded) reaches `LONG_BREAK_EVERY` (4), and a short break otherwise.
+`start()` ends an active break, and stopping a break resumes what it paused.
 
 `started_at`, `elapsed`, `remaining` and `overrun` are derived properties, not stored fields.
 
@@ -240,6 +256,7 @@ injectable `clock` is what lets the tests advance time explicitly.
 ```mermaid
 erDiagram
     timers ||--o{ timer_segments : "ON DELETE CASCADE"
+    timers |o--o{ timers : "parent_id (one level)"
     timers ||--o{ timer_tags : "ON DELETE CASCADE"
     tags ||--o{ timer_tags : "ON DELETE CASCADE"
     projects ||--o{ timers : "project_code"
@@ -251,6 +268,8 @@ erDiagram
         INTEGER planned_seconds "nullable, >= 0"
         TEXT ended_at "nullable, UTC"
         TEXT project_code FK "nullable, indexed (003)"
+        TEXT parent_id FK "nullable, indexed, ON DELETE CASCADE (004)"
+        TEXT paused_by FK "nullable, ON DELETE SET NULL (004)"
     }
     projects {
         TEXT code PK "free text, trimmed"
@@ -305,9 +324,9 @@ Rules that matter:
 
 | Command | Notes |
 |---|---|
-| `start [NAME] [-m MIN] [-t TAG]…` | default `focus`, 25 min; `-m 0` = open-ended; refused while a timer is active |
-| `pause` / `resume` / `stop` `[--id PREFIX]` | act on the single active timer |
-| `status [--id PREFIX]` | `describe()` of the active timer |
+| `start [NAME] [-m MIN] [-t TAG]… [-P CODE] [--sub \| --in REF]` | default `focus`, 25 min; `-m 0` = open-ended; `--sub`/`--in` start a child |
+| `pause` / `resume` / `stop` `[--id PREFIX \| --name NAME]` | default target: the newest timer the action applies to; `stop --all` |
+| `status [--id PREFIX \| --name NAME]` | every active timer as a tree, or `describe()` of one |
 | `log [--date YYYY-MM-DD \| --days N]` | local-day windows via `TimerService.day_bounds()` |
 | `tags` | all tag names |
 | `tui [--no-notify]` | the Textual app; keys `space`/`p`, `s`, `n`, `l`, `q` |

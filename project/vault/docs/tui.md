@@ -84,5 +84,10 @@ the total tick live; a running row shows `09:30-now`.
   (Linux uses `notify-send` if installed.) Desktop alerts only fire while the TUI is open.
 - The TUI and the [[docs/cli|CLI]] share the same database: it re-reads every ~2 s, so
   `hourglass pause` in another shell shows up here. Every key press is saved immediately.
-- Only one timer can be active; `n` refuses while a focus timer is running or paused (during a
-  break it ends the break), and `b` refuses during a break.
+- **Several active timers:** the view shows the most recently started running timer (else the
+  newest paused one), and the top bar says how many others are active (`+2 more active`). Keys act
+  on the timer on screen. `n` starts another timer alongside (during a break it ends the break),
+  and `b` refuses during a break. Use the CLI's `--sub`/`--in` to start a child timer for now; the
+  multi-timer view will add selection and a child key.
+- The today panel indents child timers under their master (`└ review`), and its total counts
+  tracked time, so children aren't added on top of their master.

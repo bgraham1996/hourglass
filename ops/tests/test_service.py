@@ -54,10 +54,12 @@ def test_start_open_ended(svc, minutes):
     assert svc.start("open", minutes=minutes).planned_duration is None
 
 
-def test_only_one_active_timer(svc):
-    svc.start("a")
-    with pytest.raises(TimerError, match="already running"):
-        svc.start("b")
+def test_several_timers_can_run_at_once(svc, clock):
+    a = svc.start("a")
+    clock.advance(minutes=1)
+    b = svc.start("b")
+    assert {t.id for t in svc.active()} == {a.id, b.id}
+    assert svc.current().id == b.id  # the most recently started
 
 
 def test_full_cycle_across_service_calls(svc, repo, clock):
@@ -93,17 +95,25 @@ def test_start_allowed_again_after_stop(svc):
 
 
 def test_id_prefix_selection_and_ambiguity(svc, repo, clock):
-    # Bypass the one-active rule to simulate legacy/concurrent data.
-    from timer import Timer
-
-    a = Timer(name="a", clock=clock); a.start(); repo.save(a)
-    b = Timer(name="b", clock=clock); b.start(); repo.save(b)
-    with pytest.raises(TimerError, match="several active"):
-        svc.current()
+    a = svc.start("a"); clock.advance(minutes=1)
+    b = svc.start("b")
+    assert svc.current().id == b.id
     assert svc.current(str(a.id)[:8]).id == a.id
     assert svc.pause(str(b.id)[:8]).state is TimerState.PAUSED
     with pytest.raises(TimerError, match="no active timer with id"):
         svc.current("zzzz")
+
+
+def test_ambiguous_id_prefix(svc, repo, clock):
+    import uuid
+    from timer import Timer
+
+    for n in (1, 2):
+        t = Timer(name=f"t{n}", id=uuid.UUID(f"abcd000{n}-0000-4000-8000-000000000000"), clock=clock)
+        t.start(); repo.save(t)
+    with pytest.raises(TimerError, match="several active timers match id 'abcd'"):
+        svc.stop("abcd")
+    assert svc.stop("abcd0002").name == "t2"
 
 
 def test_log_and_tags(svc, clock):

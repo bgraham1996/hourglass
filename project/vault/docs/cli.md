@@ -20,11 +20,11 @@ Inside the project, `uv run hourglass …` or `hourglass …` also work without 
 
 | Command | What it does |
 |---|---|
-| `start [NAME] [-m MIN] [-t TAG]… [-P CODE]` | Start a focus timer. Default name `focus`, default plan **25 min**; `-m 0` = open-ended. `-t` repeats. `-P` sets the project code. Ends an active break. |
-| `break [--short \| --long] [-m MIN]` | Take a break: short (5 min) or long (15 min), picked automatically unless forced. Stops an active focus timer. |
-| `status` | Show the active timer: elapsed, remaining (or how far **OVER**), tags, short id. |
-| `pause` / `resume` | Pause and resume. Paused time never counts toward elapsed. |
-| `stop` | Finish the active timer. |
+| `start [NAME] [-m MIN] [-t TAG]… [-P CODE] [--sub \| --in REF]` | Start a focus timer. Default name `focus`, default plan **25 min**; `-m 0` = open-ended. `-t` repeats. `-P` sets the project code. `--sub` starts it inside the newest running timer, `--in` inside a named one. Other timers keep running; an active break ends. |
+| `break [--short \| --long] [-m MIN]` | Take a break: short (5 min) or long (15 min), picked automatically unless forced. Stops the current pomodoro and pauses everything else until the break ends. |
+| `status [--id PREFIX \| --name NAME]` | Every active timer (children indented), or one: elapsed, remaining (or how far **OVER**), project, tags, short id. |
+| `pause` / `resume` `[--id PREFIX \| --name NAME]` | Pause and resume (default: the newest running / paused timer). A master's children pause and resume with it. Paused time never counts toward elapsed. |
+| `stop [--id PREFIX \| --name NAME \| --all]` | Finish a timer (default: the newest running one), with its children. `--all` stops everything. |
 | `log [--date YYYY-MM-DD \| --days N] [-P CODE]` | Timers that ran on a local day (default today) or the last N days, with total time (split into focus / breaks when there were breaks). `-P` shows only one project. A `by project` line splits the time when more than one project appears. |
 | `tags` | All known tags. |
 | `projects` | Every project code with its timer count, total running time and last use, most recent first. |
@@ -36,14 +36,33 @@ work, and the project says what it was for. Surrounding whitespace is trimmed, a
 so `HG` and `hg` are different codes. A code is created the first time a timer uses it. Breaks never
 get a project.
 
-Only **one timer can be active** at a time — `start` refuses while a focus timer is running or
-paused, and `break` refuses while on a break.
+**Parallel timers.** Several timers can run at once. Two kinds of use are supported:
+
+- **A master with children.** Start a session (`hourglass start "morning session" -m 0`), then smaller
+  timers inside it with `--sub` (inside the newest running timer) or `--in NAME|ID`. Nesting is one
+  level. A child takes its master's project unless you give one.
+  - Stopping the master stops its children.
+  - Pausing the master pauses its running children, and resuming it resumes exactly those. A child
+    you paused yourself stays paused.
+  - A child can't be resumed while its master is paused.
+- **Unrelated timers side by side.** Plain `start` never refuses because something else is running.
+
+`pause`, `resume` and `stop` act on the **most recently started** timer the action applies to (the
+newest running one for `pause`/`stop`, the newest paused one for `resume`). Pick another with
+`--id PREFIX` or `--name NAME`, or use `stop --all`. `status` lists every active timer, children
+indented under their master. Commands also report what they did to other timers (`paused   review`).
+
+**Totals count tracked time:** a child's time is part of its master's, so it isn't added again,
+and overlapping top-level timers count once. The `by project` line can add up to more than the
+total when a child's project differs from its master's.
 
 Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **long break**
 (15 min) after every 4 finished focus timers (all three [[#Settings|configurable]]) since the last long break (counted per local day).
-`break` stops an active focus timer first, and `start` ends an active break, so
-`start` → `break` → `start` → … works without separate `stop`s.
-If several are ever active (e.g. old data), `pause`/`resume`/`stop`/`status` take `--id PREFIX`.
+A master doesn't count as a pomodoro; its children do. `break` **stops the current pomodoro** (the
+newest active focus timer that isn't a master) and **pauses everything else** that's running.
+Ending the break, by stopping it or by starting a focus timer, resumes what it paused. So
+`start` → `break` → `start` → … works without separate `stop`s, and a session waits out its breaks.
+`break` refuses while on a break.
 
 ## Example
 

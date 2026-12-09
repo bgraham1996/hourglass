@@ -67,6 +67,8 @@ class Timer:
     ended_at: dt.datetime | None = None
     kind: TimerKind = TimerKind.FOCUS
     project: str | None = None  # free-text project code (see normalise_project)
+    parent_id: UUID | None = None  # the master timer this one runs inside (None = top-level)
+    paused_by: UUID | None = None  # the master or break that paused this timer automatically
     # Injectable clock so tests (and replays) can control time.
     clock: Callable[[], dt.datetime] = field(default=utcnow, repr=False, compare=False)
 
@@ -85,7 +87,13 @@ class Timer:
 
     def resume(self) -> None:
         self._require(TimerState.PAUSED, action="resume")
-        self.segments.append(Segment(self.clock()))
+        now = self.clock()
+        if self.segments and self.segments[-1].ended_at == now:
+            # Resumed the instant it was paused (e.g. a cascade): reopen that segment
+            # rather than start a second one at the same moment.
+            self.segments[-1].ended_at = None
+        else:
+            self.segments.append(Segment(now))
         self.state = TimerState.RUNNING
 
     def stop(self) -> None:

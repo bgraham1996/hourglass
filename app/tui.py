@@ -26,7 +26,8 @@ from textual.theme import BUILTIN_THEMES, Theme
 from textual.widgets import Button, Digits, Footer, Input, Label, ProgressBar, Static
 
 from app.cli import fmt_duration, log_line
-from app.service import DEFAULT_MINUTES, LONG_BREAK_EVERY, TimerError, TimerService, pomodoros_since_long_break
+from app.service import (DEFAULT_MINUTES, LONG_BREAK_EVERY, TimerError, TimerService,
+                         pomodoros_since_long_break, tracked_time, tree_order)
 from libs.ux import desktop_notify
 from timer import Timer, TimerKind, TimerState, normalise_project
 
@@ -189,23 +190,24 @@ def today_text(timers: list[Timer], rows: int = TODAY_ROWS) -> str:
     """The today panel: a summary header, then the most recent `rows` timers."""
     if not timers:
         return "[dim]nothing logged yet[/dim]"
-    total = sum((t.elapsed for t in timers), dt.timedelta())
+    total = tracked_time(timers)  # children don't add to their master; overlaps count once
     noun = "timer" if len(timers) == 1 else "timers"
     header = f"[b]{len(timers)}[/b] [dim]{noun}[/dim]{SEP}[dim]total[/dim] [b $primary]{fmt_duration(total)}[/]"
     breaks = [t for t in timers if t.kind.is_break]
     if breaks:
-        took = fmt_duration(sum((t.elapsed for t in breaks), dt.timedelta()))
+        took = fmt_duration(tracked_time(breaks))
         header += f"{SEP}[dim]breaks[/dim] [$success]{took}[/]"
     lines = [header]
     hidden = len(timers) - rows
     if hidden > 0:
         lines.append(f"[dim]… {hidden} earlier[/dim]")
-    lines += [_today_row(t) for t in timers[-rows:]]
+    ids = {t.id for t in timers}
+    lines += [_today_row(t, t.parent_id in ids) for t in tree_order(timers)[-rows:]]
     return "\n".join(lines)
 
 
-def _today_row(timer: Timer) -> str:
-    line = escape(log_line(timer))
+def _today_row(timer: Timer, child: bool = False) -> str:
+    line = escape(log_line(timer, child))
     if timer.state is not TimerState.DONE:
         return f"[b {'$success' if timer.kind.is_break else '$primary'}]{line}[/]"
     return f"[dim $success]{line}[/]" if timer.kind.is_break else line
@@ -365,6 +367,7 @@ class HourglassApp(App[None]):
         self.service = service
         self.notifier = notifier  # desktop notification on time-up; None disables
         self.timer: Timer | None = None
+        self.others = 0  # active timers besides the one on screen
         self.today: list[Timer] = []
         self._alerted: set[UUID] = set()
 
@@ -410,20 +413,28 @@ class HourglassApp(App[None]):
     # ------------------------------------------------------------- view
 
     def sync(self) -> None:
-        """Re-read the active timer and today's timers from the database."""
+        """Re-read the active timers and today's timers from the database.
+
+        The view shows the timer `service.current()` picks: the most recently started
+        running one, else the newest paused one. (Choosing between several is the
+        multi-timer view's job.)
+        """
         try:
             self.timer = self.service.current()
+            self.others = max(len(self.service.active()) - (self.timer is not None), 0)
         except TimerError as exc:
-            self.timer = None
+            self.timer, self.others = None, 0
             self.notify(str(exc), severity="error")
         self.today = self.service.today()
         self.refresh_view()
 
-    def _after_action(self, timer: Timer | None) -> None:
-        """Show the new active timer and reload today's list (it just changed)."""
-        self.timer = timer
-        self.today = self.service.today()
-        self.refresh_view()
+    def _after_action(self, timer: Timer | None = None) -> None:
+        """Reload after an action. The view follows `timer` if it's still active, else
+        whatever `service.current()` picks."""
+        self.sync()
+        if timer is not None and timer.state is not TimerState.DONE:
+            self.timer = timer
+            self.refresh_view()
 
     def refresh_view(self) -> None:
         timer = self.timer
@@ -434,7 +445,8 @@ class HourglassApp(App[None]):
         self._cycle.update(cycle_markup(cycle_text(timer, pomodoros_since_long_break(self.today),
                                                    self.service.settings.long_break_every), on_break))
         self._panel.border_subtitle = mode_text(timer)
-        self._topstate.update("" if timer is None else escape(timer.name))
+        more = f"  [dim]+{self.others} more active[/dim]" if self.others else ""
+        self._topstate.update(("" if timer is None else escape(timer.name)) + more)
         now = dt.datetime.now().astimezone()
         self._clock.update(f"{now:%a %d %b}  [b]{now:%H:%M}[/b]")
 
@@ -488,21 +500,21 @@ class HourglassApp(App[None]):
         if self.timer is None:
             self.notify("no active timer — press n to start one", severity="warning")
             return
+        # Act on the timer on screen, not whichever the service would pick by default.
         call = self.service.resume if self.timer.state is TimerState.PAUSED else self.service.pause
-        if (timer := self._run(call)) is not None:
+        if (timer := self._run(call, str(self.timer.id))) is not None:
             self._after_action(timer)
 
     def action_stop(self) -> None:
-        if (timer := self._run(self.service.stop)) is not None:
+        if self.timer is None:
+            self.notify("no active timer to stop", severity="warning")
+            return
+        if (timer := self._run(self.service.stop, str(self.timer.id))) is not None:
             self.notify(f"Stopped '{escape(timer.name)}' after {fmt_duration(timer.elapsed)}")
-            self._after_action(None)
+            self._after_action()
 
     def action_new(self) -> None:
-        # An active break is fine: starting a focus timer ends it.
-        if self.timer is not None and not self.timer.kind.is_break:
-            self.notify(f"'{escape(self.timer.name)}' is still {self.timer.state} — stop it first",
-                        severity="warning")
-            return
+        # Other timers keep running; an active break ends when the new timer starts.
         self.push_screen(NewTimerScreen(self.service.settings.focus_minutes), self._start_from_dialog)
 
     def action_take_break(self) -> None:

@@ -170,10 +170,11 @@ def test_start_ends_an_active_break(svc, repo, clock):
     assert svc.current().id == focus.id
 
 
-def test_start_still_refused_while_focusing(svc):
-    svc.start("a")
-    with pytest.raises(TimerError, match="already running"):
-        svc.start("b")
+def test_start_while_focusing_runs_both(svc, repo):
+    a = svc.start("a")
+    b = svc.start("b")
+    assert repo.get(a.id).state is TimerState.RUNNING
+    assert repo.get(b.id).state is TimerState.RUNNING
 
 
 def test_paused_focus_is_stopped_by_break(svc, repo, clock):

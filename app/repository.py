@@ -10,6 +10,7 @@ Conventions (see project/vault/wiki/db-layer.md):
   so string comparison in SQL is time comparison. Naive datetimes are rejected.
 - `planned_duration` is stored as whole seconds (`planned_seconds`).
 - Tags are a set: stored once per timer, loaded back sorted by name.
+- `parent_id` / `paused_by` are timer ids (TEXT) or NULL; see migration 004.
 - A timer has at most one project code (free text, trimmed). Codes live in
   `projects` and are created the first time a timer uses them.
 """
@@ -42,6 +43,14 @@ def from_db_ts(value: str | None) -> dt.datetime | None:
 
 def _seconds(value: dt.timedelta | None) -> int | None:
     return None if value is None else round(value.total_seconds())
+
+
+def _id(value: UUID | None) -> str | None:
+    return None if value is None else str(value)
+
+
+def _uuid(value: str | None) -> UUID | None:
+    return None if value is None else UUID(value)
 
 
 @dataclass(frozen=True)
@@ -78,20 +87,26 @@ class TimerRepository:
                 )
             self.db.execute(
                 """
-                INSERT INTO timers (id, name, kind, state, planned_seconds, ended_at, project_code)
-                VALUES (:id, :name, :kind, :state, :planned_seconds, :ended_at, :project)
+                INSERT INTO timers (id, name, kind, state, planned_seconds, ended_at, project_code,
+                                    parent_id, paused_by)
+                VALUES (:id, :name, :kind, :state, :planned_seconds, :ended_at, :project,
+                        :parent_id, :paused_by)
                 ON CONFLICT (id) DO UPDATE SET
                   name = excluded.name,
                   kind = excluded.kind,
                   state = excluded.state,
                   planned_seconds = excluded.planned_seconds,
                   ended_at = excluded.ended_at,
-                  project_code = excluded.project_code
+                  project_code = excluded.project_code,
+                  parent_id = excluded.parent_id,
+                  paused_by = excluded.paused_by
                 """,
                 {
                     "id": tid,
                     "name": timer.name,
                     "project": project,
+                    "parent_id": _id(timer.parent_id),
+                    "paused_by": _id(timer.paused_by),
                     "kind": str(timer.kind),
                     "state": str(timer.state),
                     "planned_seconds": _seconds(timer.planned_duration),
@@ -164,10 +179,32 @@ class TimerRepository:
         return [self._hydrate(r) for r in rows]
 
     def active(self) -> list[Timer]:
-        """Timers that are running or paused (e.g. to restore after a restart)."""
+        """Timers that are running or paused, ordered by when they first started."""
         rows = self.db.query(
-            "SELECT * FROM timers WHERE state IN (:running, :paused) ORDER BY id",
+            """
+            SELECT t.*,
+                   (SELECT MIN(f.started_at) FROM timer_segments f
+                    WHERE f.timer_id = t.id) AS first_start
+            FROM timers t
+            WHERE t.state IN (:running, :paused)
+            ORDER BY first_start, t.id
+            """,
             {"running": str(TimerState.RUNNING), "paused": str(TimerState.PAUSED)},
+        )
+        return [self._hydrate(r) for r in rows]
+
+    def children(self, parent_id: UUID) -> list[Timer]:
+        """Every child of a master timer (finished ones too), ordered by when they first started."""
+        rows = self.db.query(
+            """
+            SELECT t.*,
+                   (SELECT MIN(f.started_at) FROM timer_segments f
+                    WHERE f.timer_id = t.id) AS first_start
+            FROM timers t
+            WHERE t.parent_id = :parent
+            ORDER BY first_start, t.id
+            """,
+            {"parent": str(parent_id)},
         )
         return [self._hydrate(r) for r in rows]
 
@@ -235,5 +272,7 @@ class TimerRepository:
             ended_at=from_db_ts(row["ended_at"]),
             kind=TimerKind(row["kind"]),
             project=row["project_code"],
+            parent_id=_uuid(row["parent_id"]),
+            paused_by=_uuid(row["paused_by"]),
             clock=self.clock,
         )
