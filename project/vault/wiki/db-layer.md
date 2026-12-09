@@ -180,3 +180,4 @@ Build order:
 5. ✅ [[Schema and migration runner]]
 6. ✅ [[TimerRepository]]
 7. [[Postgres backend]] (cycle 2)
+8. [[Postgres - config and existing databases]] (cycle 2): `[database]` config, a dedicated Postgres schema for existing databases, `hourglass db init`. See [[cycle-2-plan]].

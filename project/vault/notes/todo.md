@@ -11,11 +11,21 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Pick the next feature: [[Break timers]] follow-up (opt-in auto-advance) or the [[Postgres backend]]
+- [ ] Answer the open questions in [[cycle-2-plan#Open questions (for Ben)]], then start with [[Project codes]]
 
-## Next
+## Next (cycle 2, in build order)
 
-- [ ] [[Postgres backend]] (cycle 2)
+- [ ] [[Project codes]]
+- [ ] [[Parallel timers]]
+- [ ] [[TUI - multi-timer view]]
+- [ ] [[Free mode - pomodoro opt-in]] (quick win, could go first)
+- [ ] [[Timer templates]]
+- [ ] [[Activity heatmap]]
+- [ ] [[Postgres backend]] → [[Postgres - config and existing databases]]
+
+## Later
+
+- [ ] [[Break timers]] follow-up: opt-in "flow" auto-advance
 
 ## Done
 

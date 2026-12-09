@@ -11,6 +11,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 - `wiki/design.md` — architecture & decisions (engineering-facing)
   - [[architecture]] — how it works under the hood, with diagrams
   - [[db-layer]] — DB layer design (SQLite now, Postgres later)
+  - [[cycle-2-plan]] — the cycle 2 plan: parallel timers, templates, project codes, heatmap, Postgres
 - `notes/todo.md` — the live working list
 
 ## Registry files
@@ -20,6 +21,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-09 — Cycle 2 planned: [[cycle-2-plan]] and 7 dev items ([[Parallel timers]], [[TUI - multi-timer view]], [[Timer templates]], [[Free mode - pomodoro opt-in]], [[Project codes]], [[Activity heatmap]], [[Postgres - config and existing databases]])
 - 2026-12-09 — Configurable timer lengths and cycle: `~/.config/hourglass/config.toml`, `hourglass config`
 - 2026-12-09 — TUI shows the pomodoro cycle position (`●●◐○  pomodoro 3 of 4`)
 - 2026-12-09 — Bare `hourglass` opens the TUI
