@@ -13,13 +13,15 @@ hourglass                  # bare command opens the live view
 hourglass tui              # same; or: tui --no-notify
 ```
 
-Shows the active timer as a big countdown with its name, plan, elapsed time, `@project` and tags,
-plus a progress bar against the plan. Open-ended timers count up instead.
+Shows the selected timer as a big countdown with its name, plan, elapsed time, `@project` and tags,
+plus a progress bar against the plan. Open-ended timers count up instead. When more than one timer
+is active, a **timers** panel lists them all (children indented under their master), and `j`/`k`
+choose which one the countdown shows and the keys act on.
 
 ## Look
 
 The view is styled like a terminal dashboard (btop / lazygit): a dark `hourglass` theme
-(`THEME` in `app/tui.py`), stacked **timer**, **cycle** and **today** panels with rounded
+(`THEME` in `app/tui.py`), stacked **timer**, **timers**, **cycle** and **today** panels with rounded
 borders and their titles set into the border, a top bar (a state-coloured `hourglass` badge, the
 timer's name, the date and clock), and a footer of accent-coloured key hints.
 
@@ -63,12 +65,15 @@ the total tick live; a running row shows `09:30-now`.
 
 | Key | Action |
 |---|---|
-| `space` / `p` | Pause / resume |
-| `s` | Stop the timer |
+| `j` / `k` (or `↓` / `↑`) | Move the selection in the timers panel (shown when 2+ timers are active) |
+| `space` / `p` | Pause / resume the selected timer. A master's children pause and resume with it |
+| `s` | Stop the selected timer (a master stops its children too) |
+| `S` | Stop every active timer (not in the footer, to save space) |
+| `c` | New **child** timer inside the selected master (or the selected child's master); the dialog says which. A blank project means the master's. Hidden when nothing can hold a child; warns if the master is paused |
 | `l` | Show / hide the Today panel |
 | `b` | Take a break — stops the focus timer and starts a short or long break (see [[docs/cli\|CLI]] for the rule) |
-| `n` | New timer — dialog for name, minutes (prefilled with `focus_minutes` from the config; 0 = open-ended), an optional project code and comma-separated tags; `enter` starts, `esc` cancels |
-| `q` | Quit — **the timer keeps running** in the database |
+| `n` | New top-level timer, alongside any others — dialog for name, minutes (prefilled with `focus_minutes` from the config; 0 = open-ended), an optional project code and comma-separated tags; `enter` starts, `esc` cancels. The new timer is selected |
+| `q` | Quit — **timers keep running** in the database |
 | `ctrl+p` | Textual command palette (themes etc.) |
 
 ## Behaviour
@@ -84,10 +89,15 @@ the total tick live; a running row shows `09:30-now`.
   (Linux uses `notify-send` if installed.) Desktop alerts only fire while the TUI is open.
 - The TUI and the [[docs/cli|CLI]] share the same database: it re-reads every ~2 s, so
   `hourglass pause` in another shell shows up here. Every key press is saved immediately.
-- **Several active timers:** the view shows the most recently started running timer (else the
-  newest paused one), and the top bar says how many others are active (`+2 more active`). Keys act
-  on the timer on screen. `n` starts another timer alongside (during a break it ends the break),
-  and `b` refuses during a break. Use the CLI's `--sub`/`--in` to start a child timer for now; the
-  multi-timer view will add selection and a child key.
+- **Several active timers:** the **timers** panel (between the timer and cycle panels) has one
+  row per timer: a `▌` cursor on the selected row, a state glyph (`▶` running, `‖` paused, `!`
+  overrun, coloured like the timer panel), the name (`└ ` for a child), remaining time (elapsed
+  for open-ended, `+mm:ss` when over), a mini progress bar and the `@project`. With one timer or
+  none the panel is hidden. The top bar names the selected timer and how many others are active.
+- **Selection:** it survives the 2-second re-read. If the selected timer goes away (stopped here
+  or from the CLI), the selection moves to the most recently started running timer. Timers started
+  elsewhere don't steal it; a timer started here is selected.
+- **Alerts fire for every active timer**, not just the selected one. `n` starts another timer
+  alongside (during a break it ends the break), and `b` refuses during a break.
 - The today panel indents child timers under their master (`└ review`), and its total counts
   tracked time, so children aren't added on top of their master.

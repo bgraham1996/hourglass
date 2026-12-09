@@ -76,7 +76,9 @@ model and the db library. Each layer has one job:
   `tui` command, so the other commands start fast.
 - **`app/tui.py`**: `HourglassApp`, a live view of the same service. It redraws from memory every
   0.25 s, re-reads the database every 2 s, and posts alerts (terminal bell, pop-up message,
-  desktop notification) once per timer.
+  desktop notification) once per timer, for every active timer. A selection (`selected` id, kept
+  across re-reads) decides which timer the countdown shows and the keys act on; the timers panel
+  is rendered by the pure `timers_text()` / `timer_row()`.
 - **`app/service.py`**: `TimerService` holds the use-cases and the product rules: parallel timers
   (masters and one level of children, with stop/pause cascades), breaks that stop the current
   pomodoro and pause the rest, picking a target timer (id prefix, name, or the newest one the

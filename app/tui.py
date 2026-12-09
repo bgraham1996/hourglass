@@ -1,6 +1,10 @@
-"""hourglass TUI — a live, keyboard-driven view of the active timer (Textual).
+"""hourglass TUI — a live, keyboard-driven view of the active timers (Textual).
 
     hourglass tui
+
+The big countdown follows the *selected* timer. When several are active, a
+`timers` panel lists them (children indented under their master); `j`/`k` move
+the selection and the timer keys act on it.
 
 The TUI is just another front-end on `TimerService`: every key press is one
 service call that persists immediately, and the view re-reads the database every
@@ -36,6 +40,8 @@ Notifier = Callable[[str, str], object]  # (title, message) -> anything
 TICK_SECONDS = 0.25  # redraw cadence (cheap: in-memory Timer)
 SYNC_SECONDS = 2.0   # DB re-read cadence (picks up changes made by the CLI)
 TODAY_ROWS = 6       # most recent timers shown in the today panel
+NAME_WIDTH = 24      # timers panel: names are cut to this many characters
+BAR_WIDTH = 10       # timers panel: the mini progress bar
 
 # Two themes, picked by `[ui] theme` in the config (see app/config.py). Both define
 # the same `hg-*` variables, which the CSS uses instead of `$panel-lighten-N` etc.:
@@ -147,6 +153,48 @@ def status_text(timer: Timer | None) -> str:
     return SEP.join(bits)
 
 
+def _colour(timer: Timer) -> str:
+    """The state colour used for a timer everywhere in the view."""
+    if timer.overrun:
+        return "$warning" if timer.kind.is_break else "$error"
+    if timer.state is TimerState.PAUSED:
+        return "$secondary"
+    return "$success" if timer.kind.is_break else "$primary"
+
+
+def mini_bar(timer: Timer, width: int = BAR_WIDTH) -> str:
+    """A one-line progress bar for the timers panel; blank for open-ended timers."""
+    if timer.planned_duration is None or not timer.planned_duration:
+        return " " * width
+    done = min(timer.elapsed / timer.planned_duration, 1.0)
+    filled = round(done * width)
+    return f"[{_colour(timer)}]{'━' * filled}[/][dim]{'─' * (width - filled)}[/dim]"
+
+
+def timer_row(timer: Timer, *, selected: bool = False, child: bool = False) -> str:
+    """One row of the timers panel: `▌ ▶ └ review PR        08:12  ━━━━──────  @HG`.
+
+    State glyphs are single-width on purpose (▶ running, ‖ paused, ! overrun): the
+    emoji-style ⏸/⚠ are double-width in many terminals and would break the columns.
+    """
+    glyph = "!" if timer.overrun else ("‖" if timer.state is TimerState.PAUSED else "▶")
+    width = NAME_WIDTH - (2 if child else 0)
+    raw = timer.name if len(timer.name) <= width else timer.name[: width - 1] + "…"
+    name = ("└ " if child else "") + escape(raw) + " " * (width - len(raw))  # pad the visible text
+    cursor = "[b $primary]▌[/]" if selected else " "
+    name = f"[b]{name}[/b]" if selected else name
+    project = f"  [$primary]{escape('@' + timer.project)}[/]" if timer.project else ""
+    return (f"{cursor} [{_colour(timer)}]{glyph}[/] {name}  {countdown_text(timer):>8}  "
+            f"{mini_bar(timer)}{project}")
+
+
+def timers_text(timers: list[Timer], selected: UUID | None) -> str:
+    """The timers panel: every active timer, masters followed by their children."""
+    ids = {t.id for t in timers}
+    return "\n".join(timer_row(t, selected=t.id == selected, child=t.parent_id in ids)
+                     for t in tree_order(timers))
+
+
 def mode_text(timer: Timer | None) -> str:
     """The timer panel's border subtitle: what kind of timer, and its state."""
     if timer is None:
@@ -221,25 +269,35 @@ NewTimer = tuple[str, float | None, list[str], str | None]
 
 
 class NewTimerScreen(ModalScreen[NewTimer | None]):
-    """Ask for name, planned minutes (0 = open-ended), a project code and comma-separated tags."""
+    """Ask for name, planned minutes (0 = open-ended), a project code and comma-separated tags.
+
+    With a `parent`, the dialog is for a child timer and says which master it goes in;
+    a blank project then means "the master's".
+    """
 
     BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
-    def __init__(self, default_minutes: float = DEFAULT_MINUTES) -> None:
+    def __init__(self, default_minutes: float = DEFAULT_MINUTES, parent: Timer | None = None) -> None:
         super().__init__()
         self.default_minutes = default_minutes
+        self.parent_timer = parent
 
     def compose(self) -> ComposeResult:
+        parent = self.parent_timer
         with Vertical(id="dialog") as dialog:
-            dialog.border_title = "new timer"
+            dialog.border_title = "new timer" if parent is None else "new child timer"
             dialog.border_subtitle = f"{key('enter')} [dim]start[/dim]  {key('esc')} [dim]cancel[/dim]"
+            if parent is not None:
+                yield Label(f"[dim]inside[/dim] [b $primary]{escape(parent.name)}[/]", id="inside",
+                            classes="field")
             yield Label("name", classes="field")
             yield Input(value="focus", placeholder="what are you working on?", id="name", compact=True)
             yield Label("minutes [dim](0 = open-ended)[/dim]", classes="field")
             yield Input(value=f"{self.default_minutes:g}", placeholder="minutes",
                         type="number", id="minutes", compact=True)
             yield Label("project [dim](optional code)[/dim]", classes="field")
-            yield Input(placeholder="e.g. HG", id="project", compact=True)
+            inherit = f"blank = {parent.project}" if parent is not None and parent.project else "e.g. HG"
+            yield Input(placeholder=inherit, id="project", compact=True)
             yield Label("tags [dim](comma separated)[/dim]", classes="field")
             yield Input(placeholder="deep, writing", id="tags", compact=True)
             with Horizontal(id="buttons"):
@@ -326,6 +384,7 @@ class HourglassApp(App[None]):
     .break.overrun #countdown { color: $warning; }
     .overrun #progress Bar > .bar--complete { color: $error; }
 
+    #timers { margin-top: 0; }
     #cycle { margin-top: 0; }
     #today { margin-top: 0; }
 
@@ -350,10 +409,16 @@ class HourglassApp(App[None]):
     """
 
     BINDINGS = [
-        Binding("space", "toggle", "pause/resume"),
-        Binding("p", "toggle", "pause/resume", show=False),
+        Binding("j", "move(1)", "select", key_display="j/k"),
+        Binding("down", "move(1)", "select", show=False),
+        Binding("k", "move(-1)", "select", show=False),
+        Binding("up", "move(-1)", "select", show=False),
+        Binding("space", "toggle", "pause"),
+        Binding("p", "toggle", "pause", show=False),
         Binding("s", "stop", "stop"),
+        Binding("S", "stop_all", "stop all", show=False),  # kept out of the footer for width
         Binding("n", "new", "new"),
+        Binding("c", "new_child", "child"),
         Binding("b", "take_break", "break"),
         Binding("l", "toggle_today", "today"),
         Binding("q", "quit", "quit"),
@@ -366,8 +431,9 @@ class HourglassApp(App[None]):
         self.theme = THEMES[service.settings.theme].name
         self.service = service
         self.notifier = notifier  # desktop notification on time-up; None disables
-        self.timer: Timer | None = None
-        self.others = 0  # active timers besides the one on screen
+        self.timer: Timer | None = None      # the selected timer: what the big view shows
+        self.active: list[Timer] = []        # every active timer, masters before children
+        self.selected: UUID | None = None    # kept across re-reads, so the cursor doesn't jump
         self.today: list[Timer] = []
         self._alerted: set[UUID] = set()
 
@@ -384,6 +450,9 @@ class HourglassApp(App[None]):
                 with Center():
                     yield Static("", id="status")
                 yield ProgressBar(id="progress", show_eta=False)
+            timers = Static("", id="timers", classes="panel")
+            timers.border_title = "timers"
+            yield timers
             cycle = Static("", id="cycle", classes="panel")
             cycle.border_title = "cycle"
             yield cycle
@@ -406,6 +475,7 @@ class HourglassApp(App[None]):
         self._cycle = self.query_one("#cycle", Static)
         self._progress = self.query_one("#progress", ProgressBar)
         self._today = self.query_one("#today", Static)
+        self._timer_list = self.query_one("#timers", Static)
         self.sync()
         self.set_interval(TICK_SECONDS, self.refresh_view)
         self.set_interval(SYNC_SECONDS, self.sync)
@@ -415,26 +485,31 @@ class HourglassApp(App[None]):
     def sync(self) -> None:
         """Re-read the active timers and today's timers from the database.
 
-        The view shows the timer `service.current()` picks: the most recently started
-        running one, else the newest paused one. (Choosing between several is the
-        multi-timer view's job.)
+        The selection survives the re-read. If the selected timer has gone (stopped
+        here or from the CLI), the selection moves to what `service.current()` picks:
+        the most recently started running timer, else the newest paused one.
         """
         try:
-            self.timer = self.service.current()
-            self.others = max(len(self.service.active()) - (self.timer is not None), 0)
+            self.active = self.service.active()
+            if self.selected not in {t.id for t in self.active}:
+                current = self.service.current()
+                self.selected = None if current is None else current.id
         except TimerError as exc:
-            self.timer, self.others = None, 0
+            self.active, self.selected = [], None
             self.notify(str(exc), severity="error")
+        self._select(self.selected)
         self.today = self.service.today()
         self.refresh_view()
 
+    def _select(self, timer_id: UUID | None) -> None:
+        self.selected = timer_id
+        self.timer = next((t for t in self.active if t.id == timer_id), None)
+
     def _after_action(self, timer: Timer | None = None) -> None:
-        """Reload after an action. The view follows `timer` if it's still active, else
-        whatever `service.current()` picks."""
-        self.sync()
+        """Reload after an action, selecting `timer` if it's still active."""
         if timer is not None and timer.state is not TimerState.DONE:
-            self.timer = timer
-            self.refresh_view()
+            self.selected = timer.id
+        self.sync()
 
     def refresh_view(self) -> None:
         timer = self.timer
@@ -445,8 +520,14 @@ class HourglassApp(App[None]):
         self._cycle.update(cycle_markup(cycle_text(timer, pomodoros_since_long_break(self.today),
                                                    self.service.settings.long_break_every), on_break))
         self._panel.border_subtitle = mode_text(timer)
-        more = f"  [dim]+{self.others} more active[/dim]" if self.others else ""
+        others = len(self.active) - (timer is not None)
+        more = f"  [dim]+{others} more active[/dim]" if others > 0 else ""
         self._topstate.update(("" if timer is None else escape(timer.name)) + more)
+        # The list only earns its space with more than one timer; with one, the big view says it all.
+        self._timer_list.display = len(self.active) > 1
+        if self._timer_list.display:
+            self._timer_list.update(timers_text(self.active, self.selected))
+            self._timer_list.border_subtitle = f"{len(self.active)} active"
         now = dt.datetime.now().astimezone()
         self._clock.update(f"{now:%a %d %b}  [b]{now:%H:%M}[/b]")
 
@@ -465,7 +546,8 @@ class HourglassApp(App[None]):
             node.set_class(timer is not None and timer.overrun, "overrun")
             node.set_class(on_break, "break")
         self.sub_title = "" if timer is None else f"{timer.name} — {timer.state}"
-        self._maybe_alert(timer)
+        for t in self.active:  # every timer alerts, not only the one on screen
+            self._maybe_alert(t)
 
     def _maybe_alert(self, timer: Timer | None) -> None:
         """Alert once per timer when its planned time is up: bell, toast, desktop notification."""
@@ -513,9 +595,55 @@ class HourglassApp(App[None]):
             self.notify(f"Stopped '{escape(timer.name)}' after {fmt_duration(timer.elapsed)}")
             self._after_action()
 
+    def action_stop_all(self) -> None:
+        stopped = self._run(self.service.stop_all)
+        if stopped:
+            noun = "timer" if len(stopped) == 1 else "timers"
+            self.notify(f"Stopped {len(stopped)} {noun}")
+        self._after_action()
+
+    def action_move(self, step: int) -> None:
+        """Move the selection down (`step` 1) or up (-1) the timers panel."""
+        order = [t.id for t in tree_order(self.active)]
+        if not order:
+            return
+        i = order.index(self.selected) if self.selected in order else 0
+        self._select(order[max(0, min(len(order) - 1, i + step))])
+        self.refresh_view()
+
+    def _master_for_child(self) -> Timer | None:
+        """Where `c` puts a new child: the selected master, or the selected child's master."""
+        t = self.timer
+        if t is None or t.kind.is_break:
+            return None
+        if t.parent_id is None:
+            return t
+        return next((m for m in self.active if m.id == t.parent_id), None)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Hide keys that can't do anything right now (the footer drops them)."""
+        if action == "move":
+            return len(self.active) > 1
+        if action == "stop_all":
+            return len(self.active) > 1
+        if action == "new_child":
+            return self._master_for_child() is not None
+        return True
+
     def action_new(self) -> None:
         # Other timers keep running; an active break ends when the new timer starts.
         self.push_screen(NewTimerScreen(self.service.settings.focus_minutes), self._start_from_dialog)
+
+    def action_new_child(self) -> None:
+        master = self._master_for_child()
+        if master is None:
+            self.notify("select a timer to start a child inside", severity="warning")
+            return
+        if master.state is not TimerState.RUNNING:
+            self.notify(f"'{escape(master.name)}' is paused — resume it first", severity="warning")
+            return
+        self.push_screen(NewTimerScreen(self.service.settings.focus_minutes, parent=master),
+                         lambda result: self._start_from_dialog(result, master.id))
 
     def action_take_break(self) -> None:
         """Stop the active focus timer (if any) and start the next break (short or long)."""
@@ -526,11 +654,11 @@ class HourglassApp(App[None]):
     def action_toggle_today(self) -> None:
         self._today.display = not self._today.display
 
-    def _start_from_dialog(self, result: NewTimer | None) -> None:
+    def _start_from_dialog(self, result: NewTimer | None, parent: UUID | None = None) -> None:
         if result is None:
             return
         name, minutes, tags, project = result
-        if (timer := self._run(self.service.start, name, minutes, tags, project)) is not None:
+        if (timer := self._run(self.service.start, name, minutes, tags, project, parent)) is not None:
             self._after_action(timer)
 
 

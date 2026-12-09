@@ -21,6 +21,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-09 — [[TUI - multi-timer view]]: a timers panel, `j`/`k` selection, `c` child timer, `S` stop all, alerts for every timer
 - 2026-12-09 — [[Parallel timers]]: masters with child timers (`--sub`/`--in`), cascades, breaks that pause the rest, tracked-time totals (migration 004)
 - 2026-12-09 — [[Project codes]]: `-P CODE`, `hourglass projects`, `log -P`, a project field in the TUI (migration 003)
 - 2026-12-09 — Cycle 2 planned: [[cycle-2-plan]] and 7 dev items ([[Parallel timers]], [[TUI - multi-timer view]], [[Timer templates]], [[Free mode - pomodoro opt-in]], [[Project codes]], [[Activity heatmap]], [[Postgres - config and existing databases]])

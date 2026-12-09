@@ -11,11 +11,10 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Next in cycle 2: [[TUI - multi-timer view]]. Decisions are in [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
+- [ ] Next in cycle 2: [[Free mode - pomodoro opt-in]] (then [[Timer templates]]). Decisions are in [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
 
 ## Next (cycle 2, in build order)
 
-- [ ] [[TUI - multi-timer view]]
 - [ ] [[Free mode - pomodoro opt-in]] (quick win, could go first)
 - [ ] [[Timer templates]]
 - [ ] [[Activity heatmap]]
@@ -27,6 +26,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] [[TUI - multi-timer view]] — 2026-12-09
 - [x] [[Parallel timers]] — 2026-12-09
 - [x] [[Project codes]] — 2026-12-09
 - [x] Configurable focus/break lengths and cycle (`config.toml`, `hourglass config`) — 2026-12-09

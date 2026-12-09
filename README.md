@@ -63,8 +63,10 @@ Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **l
 `start` ends an active break and resumes what it paused, so `start` → `break` → `start` → … works
 without separate `stop`s.
 
-**TUI keys:** `space`/`p` pause/resume · `s` stop · `n` new timer · `b` break · `l` show/hide today's log ·
-`q` quit. Quitting leaves the timer running. When the planned time is up, the terminal bell
+**TUI keys:** `j`/`k` select a timer · `space`/`p` pause/resume · `s` stop · `S` stop all ·
+`n` new timer · `c` new child timer inside the selected one · `b` break · `l` show/hide today's log ·
+`q` quit. With several timers active, a timers panel lists them and the keys act on the selected
+one. Quitting leaves timers running. When the planned time is up, the terminal bell
 rings and a desktop notification appears (macOS via `osascript`: if nothing shows, allow
 notifications for *Script Editor* in System Settings → Notifications).
 

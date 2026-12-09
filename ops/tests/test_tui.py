@@ -127,7 +127,7 @@ def test_new_timer_dialog_starts_and_persists(svc):
         await pilot.pause()
         assert not isinstance(app.screen, NewTimerScreen)
         assert digits(app) == "50:00"
-        assert "write" in status(app) and "#work #deep" in status(app)
+        assert "write" in status(app) and "#deep #work" in status(app)  # as stored: sorted
         assert app.query_one("#progress", ProgressBar).display
 
     drive(RecordingApp(svc), scenario)
@@ -464,5 +464,140 @@ def test_view_follows_the_timer_acted_on(svc, clock):
         assert svc.repo.get(b.id).state is TimerState.DONE
         await pilot.pause()
         assert "a" in status(app)           # the view falls back to the running one
+
+    drive(RecordingApp(svc), scenario)
+
+
+# ---------------------------------------------------------------- multi-timer view
+
+def timers_panel(app) -> str:
+    return plain(app.query_one("#timers", Static).content)
+
+
+def test_timer_row_helper(clock):
+    from app.tui import NAME_WIDTH, timer_row
+
+    t = Timer(name="review [b]PR[/b]", planned_duration=dt.timedelta(minutes=20), project="HG",
+              clock=clock)
+    t.start(); clock.advance(minutes=10)
+    row = plain(timer_row(t, selected=True, child=True))
+    assert row.startswith("▌ ▶ └ review [b]PR[/b]")  # markup in names stays literal
+    assert "10:00" in row and "━━━━━─────" in row and row.endswith("@HG")
+    t.pause()
+    assert plain(timer_row(t)).startswith("  ‖ review")
+    t.resume(); clock.advance(minutes=15)
+    assert "! review" in plain(timer_row(t)) and "+05:00" in plain(timer_row(t))
+    long = Timer(name="x" * 40, clock=clock)
+    assert "x" * (NAME_WIDTH - 1) + "…" in plain(timer_row(long))
+
+
+def test_timers_panel_only_shows_with_several_timers(svc, clock):
+    async def scenario(app, pilot):
+        assert not app.query_one("#timers").display
+        svc.start("a"); app.sync()
+        assert not app.query_one("#timers").display
+        clock.advance(minutes=1)
+        svc.start("b"); app.sync()
+        assert app.query_one("#timers").display
+        lines = timers_panel(app).splitlines()
+        # b was started elsewhere (as from the CLI): the cursor stays where it was
+        assert len(lines) == 2 and lines[0].startswith("▌ ▶ a")
+
+    drive(RecordingApp(svc), scenario)
+
+
+def test_selection_moves_and_the_view_follows(svc, clock):
+    master = svc.start("session", minutes=0); clock.advance(minutes=1)
+    svc.start("review", parent=master.id); clock.advance(minutes=1)
+    svc.start("lone")
+
+    async def scenario(app, pilot):
+        assert "lone" in status(app)
+        await pilot.press("k")
+        assert "review" in status(app)
+        await pilot.press("up", "up", "up")   # clamps at the top
+        assert "session" in status(app)
+        lines = timers_panel(app).splitlines()
+        assert lines[0].startswith("▌") and "└ review" in lines[1]
+        await pilot.press("j", "down")
+        assert "lone" in status(app)
+        app.sync()                             # a re-read keeps the selection
+        assert "lone" in status(app)
+
+    drive(RecordingApp(svc), scenario)
+
+
+def test_keys_act_on_the_selected_timer(svc, clock):
+    master = svc.start("session", minutes=0); clock.advance(minutes=1)
+    child = svc.start("review", parent=master.id); clock.advance(minutes=1)
+
+    async def scenario(app, pilot):
+        await pilot.press("k", "space")        # pause the master: its child pauses too
+        assert svc.repo.get(master.id).state is TimerState.PAUSED
+        assert svc.repo.get(child.id).state is TimerState.PAUSED
+        await pilot.press("space")             # and both resume
+        assert svc.repo.get(child.id).state is TimerState.RUNNING
+        await pilot.press("j", "s")            # stop the child only
+        assert svc.repo.get(child.id).state is TimerState.DONE
+        assert svc.repo.get(master.id).state is TimerState.RUNNING
+        assert "session" in status(app)        # selection falls back to what's left
+
+    drive(RecordingApp(svc), scenario)
+
+
+def test_child_key_starts_inside_the_selected_master(svc, clock):
+    master = svc.start("session", minutes=0, project="HG"); clock.advance(minutes=1)
+    svc.start("review", parent=master.id); clock.advance(minutes=1)
+
+    async def scenario(app, pilot):
+        await pilot.press("c")                 # the selected child's master is used
+        assert isinstance(app.screen, NewTimerScreen)
+        assert "inside session" in plain(app.screen.query_one("#inside").content)
+        app.screen.query_one("#name").value = "email"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "email" in status(app)          # the new child is selected
+
+    drive(RecordingApp(svc), scenario)
+    email = next(t for t in svc.active() if t.name == "email")
+    assert email.parent_id == master.id and email.project == "HG"
+
+
+def test_child_key_needs_a_running_master(svc, clock):
+    async def scenario(app, pilot):
+        assert app.check_action("new_child", ()) is False  # nothing selected: hidden
+        master = svc.start("session"); svc.pause(); app.sync()
+        assert app.check_action("new_child", ()) is True
+        await pilot.press("c")
+        assert not isinstance(app.screen, NewTimerScreen)
+        assert app.notes[-1] == ("warning", "'session' is paused — resume it first")
+        svc.stop(); svc.start_break(); app.sync()
+        assert app.check_action("new_child", ()) is False  # a break can't hold children
+
+    drive(RecordingApp(svc), scenario)
+
+
+def test_stop_all_key(svc, clock):
+    svc.start("a"); clock.advance(minutes=1); svc.start("b")
+
+    async def scenario(app, pilot):
+        assert app.check_action("stop_all", ()) is True
+        await pilot.press("S")
+        assert app.notes[-1] == ("information", "Stopped 2 timers")
+        assert "No active timer" in status(app)
+
+    drive(RecordingApp(svc), scenario)
+    assert svc.active() == []
+
+
+def test_timers_off_screen_still_alert(svc, clock):
+    short = svc.start("short", minutes=1); clock.advance(seconds=10)
+    svc.start("long", minutes=60)
+
+    async def scenario(app, pilot):
+        assert "long" in status(app)
+        clock.advance(minutes=1)
+        app.refresh_view()
+        assert app.bells == 1 and app.desktop and "short" in app.desktop[-1][1]
 
     drive(RecordingApp(svc), scenario)
