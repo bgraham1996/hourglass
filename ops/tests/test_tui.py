@@ -390,3 +390,38 @@ def test_theme_and_panel_state(svc, clock):
         assert not app.query_one("#topbar").has_class("idle")
 
     drive(RecordingApp(svc), scenario)
+
+
+# ---------------------------------------------------------------- project codes
+
+def test_new_timer_dialog_sets_project(svc):
+    async def scenario(app, pilot):
+        await pilot.press("n")
+        app.screen.query_one("#name").value = "write"
+        app.screen.query_one("#project").value = "  HG "
+        app.screen.query_one("#tags").value = "work"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "@HG" in status(app) and "#work" in status(app)
+
+    drive(RecordingApp(svc), scenario)
+    assert svc.current().project == "HG"
+
+
+def test_new_timer_dialog_blank_project_is_none(svc):
+    async def scenario(app, pilot):
+        await pilot.press("n")
+        await pilot.press("enter")
+        await pilot.pause()
+
+    drive(RecordingApp(svc), scenario)
+    assert svc.current().project is None
+
+
+def test_project_is_escaped_in_status(svc):
+    svc.start("x", project="[b]HG[/b]")
+
+    async def scenario(app, pilot):
+        assert "@[b]HG[/b]" in status(app)
+
+    drive(RecordingApp(svc), scenario)

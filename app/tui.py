@@ -28,7 +28,7 @@ from textual.widgets import Button, Digits, Footer, Input, Label, ProgressBar, S
 from app.cli import fmt_duration, log_line
 from app.service import DEFAULT_MINUTES, LONG_BREAK_EVERY, TimerError, TimerService, pomodoros_since_long_break
 from libs.ux import desktop_notify
-from timer import Timer, TimerKind, TimerState
+from timer import Timer, TimerKind, TimerState, normalise_project
 
 Notifier = Callable[[str, str], object]  # (title, message) -> anything
 
@@ -139,6 +139,8 @@ def status_text(timer: Timer | None) -> str:
     if timer.planned_duration is not None:
         bits.append(f"[dim]plan[/dim] {fmt_duration(timer.planned_duration)}")
     bits.append(f"[dim]elapsed[/dim] {fmt_duration(timer.elapsed)}")
+    if timer.project:
+        bits.append(f"[$primary]{escape('@' + timer.project)}[/]")
     if timer.tags:
         bits.append(f"[$secondary]{escape('#' + ' #'.join(timer.tags))}[/]")
     return SEP.join(bits)
@@ -213,11 +215,11 @@ def _today_row(timer: Timer) -> str:
 # new-timer dialog
 # --------------------------------------------------------------------------- #
 
-NewTimer = tuple[str, float | None, list[str]]
+NewTimer = tuple[str, float | None, list[str], str | None]
 
 
 class NewTimerScreen(ModalScreen[NewTimer | None]):
-    """Ask for name, planned minutes (0 = open-ended) and comma-separated tags."""
+    """Ask for name, planned minutes (0 = open-ended), a project code and comma-separated tags."""
 
     BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
@@ -234,6 +236,8 @@ class NewTimerScreen(ModalScreen[NewTimer | None]):
             yield Label("minutes [dim](0 = open-ended)[/dim]", classes="field")
             yield Input(value=f"{self.default_minutes:g}", placeholder="minutes",
                         type="number", id="minutes", compact=True)
+            yield Label("project [dim](optional code)[/dim]", classes="field")
+            yield Input(placeholder="e.g. HG", id="project", compact=True)
             yield Label("tags [dim](comma separated)[/dim]", classes="field")
             yield Input(placeholder="deep, writing", id="tags", compact=True)
             with Horizontal(id="buttons"):
@@ -263,7 +267,8 @@ class NewTimerScreen(ModalScreen[NewTimer | None]):
             self.notify("minutes must be a number ≥ 0", severity="error")
             return
         tags = [t.strip() for t in self.query_one("#tags", Input).value.split(",") if t.strip()]
-        self.dismiss((name, minutes or None, tags))
+        project = normalise_project(self.query_one("#project", Input).value)
+        self.dismiss((name, minutes or None, tags, project))
 
 
 # --------------------------------------------------------------------------- #
@@ -512,8 +517,8 @@ class HourglassApp(App[None]):
     def _start_from_dialog(self, result: NewTimer | None) -> None:
         if result is None:
             return
-        name, minutes, tags = result
-        if (timer := self._run(self.service.start, name, minutes, tags)) is not None:
+        name, minutes, tags, project = result
+        if (timer := self._run(self.service.start, name, minutes, tags, project)) is not None:
             self._after_action(timer)
 
 

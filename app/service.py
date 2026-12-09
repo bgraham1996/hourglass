@@ -12,8 +12,8 @@ import datetime as dt
 from collections.abc import Iterable
 
 from app.config import Settings
-from app.repository import TimerRepository
-from timer import Timer, TimerKind, TimerState
+from app.repository import ProjectSummary, TimerRepository
+from timer import Timer, TimerKind, TimerState, normalise_project
 
 # Built-in defaults; the effective values come from `TimerService.settings` (app/config.py).
 _DEFAULTS = Settings()
@@ -86,6 +86,9 @@ class TimerService:
     def tags(self) -> list[str]:
         return self.repo.list_tags()
 
+    def projects(self) -> list[ProjectSummary]:
+        return self.repo.list_projects()
+
     def pomodoros_since_long_break(self) -> int:
         """Finished focus timers today since the most recent long break (or the start of the day)."""
         return pomodoros_since_long_break(self.today())
@@ -98,16 +101,17 @@ class TimerService:
     # ------------------------------------------------------------ commands
 
     def start(self, name: str = "focus", minutes: float | None = _UNSET,  # type: ignore[assignment]
-              tags: Iterable[str] = ()) -> Timer:
+              tags: Iterable[str] = (), project: str | None = None) -> Timer:
         """Start a new focus timer. `minutes` defaults to `settings.focus_minutes`;
-        None or 0 means open-ended (no plan).
+        None or 0 means open-ended (no plan). `project` is a free-text project code
+        (trimmed; blank means none), created on first use.
 
         An active break is ended first ("back to work"); an active focus timer is an error.
         """
         self._end_active(TimerKind.SHORT_BREAK, TimerKind.LONG_BREAK)
         if minutes is _UNSET:
             minutes = self.settings.focus_minutes
-        return self._start(TimerKind.FOCUS, name, minutes, tags)
+        return self._start(TimerKind.FOCUS, name, minutes, tags, project)
 
     def start_break(self, kind: TimerKind | None = None, minutes: float | None = None) -> Timer:
         """Start a break: short or long (default: `next_break_kind()`), with that kind's
@@ -134,10 +138,11 @@ class TimerService:
                 f"'{t.name}' is already {t.state} ({str(t.id)[:8]}) — stop it first"
             )
 
-    def _start(self, kind: TimerKind, name: str, minutes: float | None, tags: Iterable[str]) -> Timer:
+    def _start(self, kind: TimerKind, name: str, minutes: float | None, tags: Iterable[str],
+               project: str | None = None) -> Timer:
         planned = dt.timedelta(minutes=minutes) if minutes else None
         timer = Timer(name=name, tags=list(tags), planned_duration=planned, kind=kind,
-                      clock=self.repo.clock)
+                      project=normalise_project(project), clock=self.repo.clock)
         timer.start()
         self.repo.save(timer)
         return timer

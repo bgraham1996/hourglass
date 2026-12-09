@@ -184,6 +184,7 @@ classDiagram
         +list~Segment~ segments
         +Optional~datetime~ ended_at
         +TimerKind kind
+        +Optional~str~ project
         +Callable clock
         +start()
         +pause()
@@ -241,6 +242,7 @@ erDiagram
     timers ||--o{ timer_segments : "ON DELETE CASCADE"
     timers ||--o{ timer_tags : "ON DELETE CASCADE"
     tags ||--o{ timer_tags : "ON DELETE CASCADE"
+    projects ||--o{ timers : "project_code"
     timers {
         TEXT id PK "uuid4"
         TEXT name
@@ -248,6 +250,12 @@ erDiagram
         TEXT state "CHECK new|running|paused|done"
         INTEGER planned_seconds "nullable, >= 0"
         TEXT ended_at "nullable, UTC"
+        TEXT project_code FK "nullable, indexed (003)"
+    }
+    projects {
+        TEXT code PK "free text, trimmed"
+        TEXT name "nullable display name"
+        INTEGER archived "0 or 1"
     }
     timer_segments {
         TEXT timer_id PK,FK
@@ -281,6 +289,10 @@ Rules that matter:
   comparison. `list_between` depends on this, and `to_db_ts` refuses naive datetimes.
 - **`timers` has no `started_at`.** It's derived from the first segment.
 - **Tags are a set.** Duplicates are dropped, names trimmed, and they load back sorted by name.
+- **One project per timer.** The code is free text: `normalise_project()` trims it, keeps its
+  case, and treats blank as none. `save()` creates the `projects` row on first use, inside the
+  same transaction. `list_projects()` returns each code's timer count, total running time and
+  last use in one query, summing the durations in Python because timestamps are TEXT.
 - **`list_between(start, end)`** uses a half-open window: a timer matches if any of its segments
   overlaps `[start, end)`. Results are ordered by each timer's *first* start.
 - **Migrations** are numbered SQL files applied by `libs.db.migrate`. Each runs in its own

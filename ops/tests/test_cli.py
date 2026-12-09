@@ -183,3 +183,45 @@ def test_remaining_rounds_up_like_a_countdown(run, clock):
     assert "remaining 50:00" in run("status")[1]
     clock.advance(seconds=1)
     assert "remaining 49:59" in run("status")[1]
+
+
+# ---------------------------------------------------------------- project codes
+
+def test_start_with_project_shows_it(run):
+    code, out, _ = run("start", "write", "-P", "HG", "-t", "work")
+    assert code == 0
+    assert "@HG · #work" in out
+    assert "@HG" in run("status")[1]
+
+
+def test_log_shows_and_filters_by_project(run, clock):
+    run("start", "write", "-P", "HG"); clock.advance(minutes=30); run("stop")
+    run("start", "deploy", "-P", "ops"); clock.advance(minutes=10); run("stop")
+    run("start", "email"); clock.advance(minutes=5); run("stop")
+
+    out = run("log")[1]
+    assert "write  @HG" in out and "deploy  @ops" in out
+    assert "by project  @HG 30:00 · @ops 10:00 · no project 05:00" in out
+
+    out = run("log", "--project", "HG")[1]
+    assert "timers for 2026-12-08 in @HG" in out
+    assert "write" in out and "deploy" not in out and "email" not in out
+    assert "by project" not in out  # one group: nothing to compare
+
+    assert "no timers for 2026-12-08 in @nope" in run("log", "-P", "nope")[1]
+
+
+def test_log_without_projects_has_no_breakdown(run, clock):
+    run("start", "write"); clock.advance(minutes=5); run("stop")
+    assert "by project" not in run("log")[1]
+
+
+def test_projects_command(run, clock):
+    assert "no projects yet" in run("projects")[1]
+    run("start", "write", "-P", "HG"); clock.advance(minutes=30); run("stop")
+    run("start", "more", "-P", "HG"); clock.advance(minutes=10); run("stop")
+    run("start", "deploy", "-P", "client work"); clock.advance(minutes=5); run("stop")
+    lines = run("projects")[1].splitlines()
+    assert lines[0].startswith("@client work") and "05:00" in lines[0] and "1 timer " in lines[0]
+    assert lines[1].startswith("@HG") and "40:00" in lines[1] and "2 timers" in lines[1]
+    assert "last 2026-12-08" in lines[1]

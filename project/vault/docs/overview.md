@@ -20,6 +20,7 @@ spent time on. It's a personal tool: one user, one machine, data in a local SQLi
   are shown as "OVER by …" rather than stopping the timer.
 - **Pause/resume:** paused time never counts toward elapsed time.
 - **Tags:** label timers (`-t work -t writing`), list them with `tags`.
+- **Project codes:** one free-text code per timer (`-P HG`), separate from tags. `projects` lists them with their total time, and `log --project` filters by one.
 - **Log:** `log` shows what ran today, on a given date or over the last N days, with totals.
 - **Live TUI:** big countdown, progress bar, today's log panel, keyboard controls.
 - **Alerts:** in the TUI, a terminal bell, a pop-up message and a desktop notification (macOS and

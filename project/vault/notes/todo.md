@@ -11,11 +11,10 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Start cycle 2 with [[Project codes]]. Open questions answered 2026-12-09: [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
+- [ ] Next in cycle 2: [[Parallel timers]]. Decisions are in [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
 
 ## Next (cycle 2, in build order)
 
-- [ ] [[Project codes]]
 - [ ] [[Parallel timers]]
 - [ ] [[TUI - multi-timer view]]
 - [ ] [[Free mode - pomodoro opt-in]] (quick win, could go first)
@@ -29,6 +28,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] [[Project codes]] — 2026-12-09
 - [x] Configurable focus/break lengths and cycle (`config.toml`, `hourglass config`) — 2026-12-09
 - [x] Pomodoro cycle position in the TUI — 2026-12-09
 - [x] Bare `hourglass` opens the TUI (help when not a terminal) — 2026-12-09

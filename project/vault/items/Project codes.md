@@ -1,17 +1,37 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: Done
 Priority: 🟡
 Bucket: core
 Cycle: "2"
 DependsOn: 
-StartDate: 
-EndDate: 
+StartDate: 2026-12-09
+EndDate: 2026-12-09
 tags: [core, cli, tui, db]
 ---
 # Summary
 Each timer gets an optional **project code**, a field separate from tags. Tags say what kind of work it was (`#writing`, `#review`). The project code says which piece of work the time belongs to (`HG`, `ROSMERTA`, `CLIENT-42`). That makes per-project totals reliable and gives other systems a key to join on (see [[Postgres - config and existing databases]]).
+
+# Outcome (2026-12-09)
+- **Schema:** `app/migrations/003_projects.sql` adds a `projects (code PK, name, archived 0/1)` table and a nullable, indexed `timers.project_code` foreign key. Existing timers get no project.
+- **Model:** `Timer.project: str | None`. `normalise_project()` in `src/timer.py` trims the code, keeps its case, and treats blank as none.
+- **Repository:**
+  - `save()` creates the `projects` row on first use, in the same transaction.
+  - `_hydrate()` loads the project.
+  - `list_projects()` returns a `ProjectSummary` per code (timer count, total running time, last use, most recent first) from one query.
+- **Service:** `start(..., project=)` and `projects()`. Breaks never get a project.
+- **CLI:**
+  - `start -P CODE`
+  - `log -P CODE` filters to one project. `log` adds a `by project` line when more than one project (counting "no project") appears.
+  - `hourglass projects`
+  - `@CODE` in `status` and `log` lines
+- **TUI:** a project field in the new-timer dialog, and `@CODE` (escaped) in the status line and today rows.
+- **Tests:** `ops/tests/test_projects.py` (19) plus 4 in `test_cli.py` and 3 in `test_tui.py`. The suite is 226, all passing.
+
+**Not done yet:**
+- Child timers inheriting the project lands with [[Parallel timers]].
+- A command to set a display name or archive a project wasn't needed yet. The columns exist.
 
 # Development Plan
 - [ ] **Schema:** add `003_projects.sql`:

@@ -10,16 +10,19 @@ Conventions (see project/vault/wiki/db-layer.md):
   so string comparison in SQL is time comparison. Naive datetimes are rejected.
 - `planned_duration` is stored as whole seconds (`planned_seconds`).
 - Tags are a set: stored once per timer, loaded back sorted by name.
+- A timer has at most one project code (free text, trimmed). Codes live in
+  `projects` and are created the first time a timer uses them.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from libs.db import Database, Row
-from timer import Segment, Timer, TimerKind, TimerState, utcnow
+from timer import Segment, Timer, TimerKind, TimerState, normalise_project, utcnow
 
 
 # --------------------------------------------------------------------------- #
@@ -41,6 +44,17 @@ def _seconds(value: dt.timedelta | None) -> int | None:
     return None if value is None else round(value.total_seconds())
 
 
+@dataclass(frozen=True)
+class ProjectSummary:
+    """A project code with its usage: how many timers and how much running time."""
+
+    code: str
+    name: str | None
+    timers: int
+    elapsed: dt.timedelta
+    last_used: dt.datetime | None  # start of its most recent running stretch
+
+
 # --------------------------------------------------------------------------- #
 # repository
 # --------------------------------------------------------------------------- #
@@ -55,21 +69,29 @@ class TimerRepository:
     def save(self, timer: Timer) -> None:
         """Insert or update a timer together with its segments and tags, atomically."""
         tid = str(timer.id)
+        project = normalise_project(timer.project)
         with self.db.transaction():
+            if project is not None:
+                self.db.execute(
+                    "INSERT INTO projects (code) VALUES (:code) ON CONFLICT (code) DO NOTHING",
+                    {"code": project},
+                )
             self.db.execute(
                 """
-                INSERT INTO timers (id, name, kind, state, planned_seconds, ended_at)
-                VALUES (:id, :name, :kind, :state, :planned_seconds, :ended_at)
+                INSERT INTO timers (id, name, kind, state, planned_seconds, ended_at, project_code)
+                VALUES (:id, :name, :kind, :state, :planned_seconds, :ended_at, :project)
                 ON CONFLICT (id) DO UPDATE SET
                   name = excluded.name,
                   kind = excluded.kind,
                   state = excluded.state,
                   planned_seconds = excluded.planned_seconds,
-                  ended_at = excluded.ended_at
+                  ended_at = excluded.ended_at,
+                  project_code = excluded.project_code
                 """,
                 {
                     "id": tid,
                     "name": timer.name,
+                    "project": project,
                     "kind": str(timer.kind),
                     "state": str(timer.state),
                     "planned_seconds": _seconds(timer.planned_duration),
@@ -152,6 +174,38 @@ class TimerRepository:
     def list_tags(self) -> list[str]:
         return [r["name"] for r in self.db.query("SELECT name FROM tags ORDER BY name")]
 
+    def list_projects(self) -> list[ProjectSummary]:
+        """Every project code with its timer count and total running time, most recently used first.
+
+        One query over projects → timers → segments; durations are summed here rather
+        than in SQL because timestamps are TEXT (portable, but no date arithmetic).
+        """
+        rows = self.db.query(
+            """
+            SELECT p.code, p.name, t.id AS timer_id, s.started_at, s.ended_at
+            FROM projects p
+            LEFT JOIN timers t ON t.project_code = p.code
+            LEFT JOIN timer_segments s ON s.timer_id = t.id
+            """
+        )
+        now = self.clock()
+        info: dict[str, dict] = {}
+        for r in rows:
+            p = info.setdefault(r["code"], {"name": r["name"], "timers": set(),
+                                            "elapsed": dt.timedelta(), "last": None})
+            if r["timer_id"] is not None:
+                p["timers"].add(r["timer_id"])
+            if r["started_at"] is not None:
+                seg = Segment(from_db_ts(r["started_at"]), from_db_ts(r["ended_at"]))
+                p["elapsed"] += seg.duration(now)
+                p["last"] = max(filter(None, (p["last"], seg.started_at)))
+        summaries = [ProjectSummary(code, p["name"], len(p["timers"]), p["elapsed"], p["last"])
+                     for code, p in info.items()]
+        # Most recently used first; never-used codes last, alphabetically.
+        return sorted(summaries, key=lambda s: (s.last_used is None,
+                                                -(s.last_used.timestamp() if s.last_used else 0),
+                                                s.code))
+
     def _hydrate(self, row: Row) -> Timer:
         tid = row["id"]
         segments = [
@@ -180,5 +234,6 @@ class TimerRepository:
             segments=segments,
             ended_at=from_db_ts(row["ended_at"]),
             kind=TimerKind(row["kind"]),
+            project=row["project_code"],
             clock=self.clock,
         )

@@ -9,7 +9,7 @@ tags: [design, plan, cycle-2]
 
 *The features that make hourglass more than another pomodoro timer: parallel timers, templates, project codes, an activity heatmap and Postgres. This page covers the decisions they share and the build order. Each feature's own plan is in its dev item.*
 
-Status: **planned, nothing built yet** (2026-12-09). All items are `Cycle: "2"` on the [[Dev Items]] board.
+Status: **in progress.** [[Project codes]] is done (2026-12-09); the rest are planned. All items are `Cycle: "2"` on the [[Dev Items]] board.
 
 ## The items
 

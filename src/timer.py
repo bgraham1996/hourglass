@@ -20,6 +20,14 @@ def utcnow() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
+def normalise_project(code: str | None) -> str | None:
+    """A project code as stored: free text with surrounding whitespace trimmed, case kept.
+    Blank means no project."""
+    if code is None:
+        return None
+    return code.strip() or None
+
+
 class TimerKind(StrEnum):
     FOCUS = "focus"              # a work session (a pomodoro)
     SHORT_BREAK = "short_break"  # the break after most pomodoros
@@ -58,6 +66,7 @@ class Timer:
     segments: list[Segment] = field(default_factory=list)
     ended_at: dt.datetime | None = None
     kind: TimerKind = TimerKind.FOCUS
+    project: str | None = None  # free-text project code (see normalise_project)
     # Injectable clock so tests (and replays) can control time.
     clock: Callable[[], dt.datetime] = field(default=utcnow, repr=False, compare=False)
 

@@ -21,6 +21,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-09 — [[Project codes]]: `-P CODE`, `hourglass projects`, `log -P`, a project field in the TUI (migration 003)
 - 2026-12-09 — Cycle 2 planned: [[cycle-2-plan]] and 7 dev items ([[Parallel timers]], [[TUI - multi-timer view]], [[Timer templates]], [[Free mode - pomodoro opt-in]], [[Project codes]], [[Activity heatmap]], [[Postgres - config and existing databases]])
 - 2026-12-09 — Configurable timer lengths and cycle: `~/.config/hourglass/config.toml`, `hourglass config`
 - 2026-12-09 — TUI shows the pomodoro cycle position (`●●◐○  pomodoro 3 of 4`)

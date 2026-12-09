@@ -27,18 +27,23 @@ also work.
 ## Use
 
 ```bash
-hourglass start [NAME] [-m MINUTES] [-t TAG]...   # default "focus", 25 min; -m 0 = open-ended
+hourglass start [NAME] [-m MIN] [-t TAG]... [-P CODE]  # default "focus", 25 min; -m 0 = open-ended
 hourglass break [--short | --long] [-m MINUTES]   # 5-min break, or 15 min every 4th pomodoro (configurable)
 hourglass status                                  # elapsed, remaining / OVER by, tags
 hourglass pause | resume | stop
-hourglass log [--date YYYY-MM-DD | --days N]      # what ran today (or a day / range), with totals
+hourglass log [--date YYYY-MM-DD | --days N] [-P CODE]  # what ran today (or a day / range), with totals
 hourglass tags
+hourglass projects                                # project codes with their total time
 hourglass config                                  # settings in effect + config file path
 hourglass tui [--no-notify]                       # the live view
 hourglass                                         # no command: also the live view
 ```
 
 Only one timer can be active at a time. Paused time never counts toward elapsed time.
+
+A timer can carry one **project code** (`-P HG`, or the project field in the TUI's new-timer
+dialog) alongside its tags. Codes are free text and are created the first time you use them.
+`hourglass projects` lists them with their total time, and `log -P CODE` shows one project.
 
 Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **long break**
 (15 min) after every 4 finished focus timers since the last long break (counted per local day).
@@ -115,9 +120,9 @@ All in the Obsidian vault at `project/vault/`:
 
 ## Status
 
-Version 0.1.0. The CLI and TUI are working on SQLite. Next up: a Postgres backend (the `Database`
-protocol is ready for it), break timers, and packaging so it installs as a proper `hourglass`
-command.
+Version 0.1.0. The CLI and TUI are working on SQLite, with break timers, configurable lengths and
+project codes. Next up (cycle 2): parallel timers, templates, an opt-in pomodoro mode, an
+activity heatmap and a Postgres backend. The plan is in `project/vault/wiki/cycle-2-plan.md`.
 
 ## License
 
