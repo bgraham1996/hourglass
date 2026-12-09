@@ -28,6 +28,7 @@ also work.
 
 ```bash
 hourglass start [NAME] [-m MINUTES] [-t TAG]...   # default "focus", 25 min; -m 0 = open-ended
+hourglass break [--short | --long] [-m MINUTES]   # 5-min break, or 15 min every 4th pomodoro
 hourglass status                                  # elapsed, remaining / OVER by, tags
 hourglass pause | resume | stop
 hourglass log [--date YYYY-MM-DD | --days N]      # what ran today (or a day / range), with totals
@@ -37,7 +38,12 @@ hourglass tui [--no-notify]                       # the live view
 
 Only one timer can be active at a time. Paused time never counts toward elapsed time.
 
-**TUI keys:** `space`/`p` pause/resume · `s` stop · `n` new timer · `l` show/hide today's log ·
+Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **long break**
+(15 min) after every 4 finished focus timers since the last long break (counted per local day).
+`break` stops an active focus timer first, and `start` ends an active break, so
+`start` → `break` → `start` → … works without separate `stop`s.
+
+**TUI keys:** `space`/`p` pause/resume · `s` stop · `n` new timer · `b` break · `l` show/hide today's log ·
 `q` quit. Quitting leaves the timer running. When the planned time is up, the terminal bell
 rings and a desktop notification appears (macOS via `osascript`: if nothing shows, allow
 notifications for *Script Editor* in System Settings → Notifications).

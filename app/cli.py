@@ -1,11 +1,12 @@
 """hourglass command-line interface (stdlib argparse).
 
-    uv run -m app start "write report" -m 50 -t work -t writing
-    uv run -m app status
-    uv run -m app pause | resume | stop
-    uv run -m app log [--date YYYY-MM-DD | --days N]
-    uv run -m app tags
-    uv run -m app tui          # live view (Textual)
+    hourglass start "write report" -m 50 -t work -t writing
+    hourglass break [--short | --long] [-m MINUTES]
+    hourglass status
+    hourglass pause | resume | stop
+    hourglass log [--date YYYY-MM-DD | --days N]
+    hourglass tags
+    hourglass tui          # live view (Textual)
 
 Global `--db URL` overrides `HOURGLASS_DB_URL` / the default database file.
 Times are stored in UTC and shown in local time.
@@ -22,8 +23,9 @@ from typing import TextIO
 
 from app.db import open_database
 from app.repository import TimerRepository
-from app.service import DEFAULT_MINUTES, TimerError, TimerService
-from timer import Timer, TimerState, utcnow
+from app.service import (DEFAULT_MINUTES, LONG_BREAK_EVERY, LONG_BREAK_MINUTES, SHORT_BREAK_MINUTES,
+                         TimerError, TimerService)
+from timer import Timer, TimerKind, TimerState, utcnow
 
 
 # --------------------------------------------------------------------------- #
@@ -64,10 +66,24 @@ def describe(timer: Timer) -> str:
 # commands
 # --------------------------------------------------------------------------- #
 
-def cmd_start(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
-    timer = svc.start(args.name, args.minutes, args.tag)
+def _start_reporting(svc: TimerService, out: TextIO, start: Callable[[], Timer]) -> int:
+    """Run a start call, also reporting the timer it auto-stopped (a break, or the focus before a break)."""
+    before = svc.current()
+    timer = start()
+    if before is not None:
+        stopped = svc.repo.get(before.id)
+        if stopped is not None and stopped.state is TimerState.DONE:
+            print(f"stopped  {describe(stopped)}", file=out)
     print(f"started  {describe(timer)}", file=out)
     return 0
+
+
+def cmd_start(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
+    return _start_reporting(svc, out, lambda: svc.start(args.name, args.minutes, args.tag))
+
+
+def cmd_break(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
+    return _start_reporting(svc, out, lambda: svc.start_break(args.kind, args.minutes))
 
 
 def _transition(action: str) -> Callable[[TimerService, argparse.Namespace, TextIO], int]:
@@ -117,12 +133,21 @@ def cmd_log(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
         return 0
 
     print(f"timers for {label}", file=out)
-    total = dt.timedelta()
     for t in timers:
-        total += t.elapsed
         print(f"  {log_line(t)}", file=out)
-    print(f"  total {fmt_duration(total)} across {len(timers)} timer(s)", file=out)
+    print(f"  {totals_line(timers)}", file=out)
     return 0
+
+
+def totals_line(timers: list[Timer]) -> str:
+    """`total 35:00 across 2 timer(s)`, plus a focus/break split when there were breaks."""
+    total = sum((t.elapsed for t in timers), dt.timedelta())
+    line = f"total {fmt_duration(total)} across {len(timers)} timer(s)"
+    breaks = [t for t in timers if t.kind.is_break]
+    if breaks:
+        rest = sum((t.elapsed for t in breaks), dt.timedelta())
+        line += f" · focus {fmt_duration(total - rest)} · breaks {fmt_duration(rest)}"
+    return line
 
 
 def cmd_tags(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
@@ -154,7 +179,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", metavar="URL", help="database URL (overrides HOURGLASS_DB_URL)")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
 
-    p = sub.add_parser("start", help="start a new timer")
+    p = sub.add_parser("start", help="start a focus timer (ends an active break)")
     p.add_argument("name", nargs="?", default="focus", help="what you're working on")
     p.add_argument("-m", "--minutes", type=float, default=DEFAULT_MINUTES,
                    help=f"planned length (default {DEFAULT_MINUTES}; 0 = open-ended)")
@@ -167,6 +192,18 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(action, help=help_text)
         p.add_argument("--id", help="id prefix, if several timers are active")
         p.set_defaults(func=_transition(action))
+
+    p = sub.add_parser("break", help="take a break (stops the active focus timer)",
+                       description=f"Start a break. Short ({SHORT_BREAK_MINUTES} min) by default; long "
+                                   f"({LONG_BREAK_MINUTES} min) after every {LONG_BREAK_EVERY} finished "
+                                   "focus timers today. An active focus timer is stopped first.")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--short", dest="kind", action="store_const", const=TimerKind.SHORT_BREAK,
+                   help="force a short break")
+    g.add_argument("--long", dest="kind", action="store_const", const=TimerKind.LONG_BREAK,
+                   help="force a long break")
+    p.add_argument("-m", "--minutes", type=float, help="override the break length")
+    p.set_defaults(func=cmd_break, kind=None)
 
     p = sub.add_parser("status", help="show the active timer")
     p.add_argument("--id", help="id prefix, if several timers are active")

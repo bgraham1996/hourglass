@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable
 from uuid import UUID, uuid4
 
 from libs.db import Database, Row
-from timer import Segment, Timer, TimerState, utcnow
+from timer import Segment, Timer, TimerKind, TimerState, utcnow
 
 
 # --------------------------------------------------------------------------- #
@@ -58,10 +58,11 @@ class TimerRepository:
         with self.db.transaction():
             self.db.execute(
                 """
-                INSERT INTO timers (id, name, state, planned_seconds, ended_at)
-                VALUES (:id, :name, :state, :planned_seconds, :ended_at)
+                INSERT INTO timers (id, name, kind, state, planned_seconds, ended_at)
+                VALUES (:id, :name, :kind, :state, :planned_seconds, :ended_at)
                 ON CONFLICT (id) DO UPDATE SET
                   name = excluded.name,
+                  kind = excluded.kind,
                   state = excluded.state,
                   planned_seconds = excluded.planned_seconds,
                   ended_at = excluded.ended_at
@@ -69,6 +70,7 @@ class TimerRepository:
                 {
                     "id": tid,
                     "name": timer.name,
+                    "kind": str(timer.kind),
                     "state": str(timer.state),
                     "planned_seconds": _seconds(timer.planned_duration),
                     "ended_at": None if timer.ended_at is None else to_db_ts(timer.ended_at),
@@ -177,5 +179,6 @@ class TimerRepository:
             state=TimerState(row["state"]),
             segments=segments,
             ended_at=from_db_ts(row["ended_at"]),
+            kind=TimerKind(row["kind"]),
             clock=self.clock,
         )

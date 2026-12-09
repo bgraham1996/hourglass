@@ -42,4 +42,4 @@ A live, keyboard-driven view of the active timer (countdown, pause/resume/stop k
 # Follow-up ideas
 - ~~Today's log / total under the countdown~~ — done 2026-12-08: `today_text` panel (6 most recent + total, `l` toggles), `TimerService.today()` / `day_bounds()`, shared `log_line()` with the CLI
 - Launch the TUI when `uv run -m app` is run with no command
-- Break timers (short/long) after a pomodoro
+- ~~Break timers (short/long) after a pomodoro~~ — done 2026-12-09: [[Break timers]]

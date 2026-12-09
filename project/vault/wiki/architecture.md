@@ -37,7 +37,7 @@ flowchart TD
     SVC["service.py<br/>TimerService"]
     REPO["repository.py<br/>TimerRepository"]
     CFG["db.py<br/>open_database()"]
-    MODEL["src/timer.py<br/>Timer · Segment · TimerState"]
+    MODEL["src/timer.py<br/>Timer · Segment · TimerState · TimerKind"]
     subgraph LIBS["src/libs (reusable)"]
         DB["libs.db<br/>Database · SQLiteDatabase<br/>connect · migrate"]
         UX["libs.ux<br/>desktop_notify"]
@@ -176,6 +176,7 @@ classDiagram
         +TimerState state
         +list~Segment~ segments
         +Optional~datetime~ ended_at
+        +TimerKind kind
         +Callable clock
         +start()
         +pause()
@@ -198,9 +199,22 @@ classDiagram
         PAUSED
         DONE
     }
+    class TimerKind {
+        <<enumeration>>
+        FOCUS
+        SHORT_BREAK
+        LONG_BREAK
+        +is_break() bool
+    }
     Timer "1" *-- "0..*" Segment : segments
     Timer --> TimerState
+    Timer --> TimerKind
 ```
+
+**Breaks** are ordinary timers with a break `kind`. The pomodoro rules live in `TimerService`:
+`start_break()` stops an active focus timer, then picks `next_break_kind()`. That is a long break
+once `pomodoros_since_long_break()` (finished focus timers today since the last long break)
+reaches `LONG_BREAK_EVERY` (4), and a short break otherwise. `start()` ends an active break.
 
 `started_at`, `elapsed`, `remaining` and `overrun` are derived properties, not stored fields.
 
@@ -223,6 +237,7 @@ erDiagram
     timers {
         TEXT id PK "uuid4"
         TEXT name
+        TEXT kind "CHECK focus|short_break|long_break (002)"
         TEXT state "CHECK new|running|paused|done"
         INTEGER planned_seconds "nullable, >= 0"
         TEXT ended_at "nullable, UTC"

@@ -20,6 +20,16 @@ def utcnow() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
+class TimerKind(StrEnum):
+    FOCUS = "focus"              # a work session (a pomodoro)
+    SHORT_BREAK = "short_break"  # the break after most pomodoros
+    LONG_BREAK = "long_break"    # the longer break after every few pomodoros
+
+    @property
+    def is_break(self) -> bool:
+        return self is not TimerKind.FOCUS
+
+
 class TimerState(StrEnum):
     NEW = "new"          # created, never started
     RUNNING = "running"  # an open segment is ticking
@@ -47,6 +57,7 @@ class Timer:
     state: TimerState = TimerState.NEW
     segments: list[Segment] = field(default_factory=list)
     ended_at: dt.datetime | None = None
+    kind: TimerKind = TimerKind.FOCUS
     # Injectable clock so tests (and replays) can control time.
     clock: Callable[[], dt.datetime] = field(default=utcnow, repr=False, compare=False)
 

@@ -1,6 +1,6 @@
 """hourglass TUI — a live, keyboard-driven view of the active timer (Textual).
 
-    uv run -m app tui
+    hourglass tui
 
 The TUI is just another front-end on `TimerService`: every key press is one
 service call that persists immediately, and the view re-reads the database every
@@ -25,7 +25,7 @@ from textual.widgets import Button, Digits, Footer, Header, Input, Label, Progre
 from app.cli import fmt_duration, log_line
 from app.service import DEFAULT_MINUTES, TimerError, TimerService
 from libs.ux import desktop_notify
-from timer import Timer, TimerState
+from timer import Timer, TimerKind, TimerState
 
 Notifier = Callable[[str, str], object]  # (title, message) -> anything
 
@@ -48,7 +48,7 @@ def countdown_text(timer: Timer | None) -> str:
 
 def status_text(timer: Timer | None) -> str:
     if timer is None:
-        return "No active timer — press [b]n[/b] to start one"
+        return "No active timer — press [b]n[/b] to focus or [b]b[/b] for a break"
     bits = [f"[b]{escape(timer.name)}[/b]", str(timer.state)]
     if timer.planned_duration is not None:
         bits.append(f"plan {fmt_duration(timer.planned_duration)}")
@@ -64,7 +64,11 @@ def today_text(timers: list[Timer], rows: int = TODAY_ROWS) -> str:
         return "[b]Today[/b]  ·  nothing logged yet"
     total = sum((t.elapsed for t in timers), dt.timedelta())
     noun = "timer" if len(timers) == 1 else "timers"
-    lines = [f"[b]Today[/b]  ·  {len(timers)} {noun}  ·  total [b]{fmt_duration(total)}[/b]"]
+    header = f"[b]Today[/b]  ·  {len(timers)} {noun}  ·  total [b]{fmt_duration(total)}[/b]"
+    breaks = [t for t in timers if t.kind.is_break]
+    if breaks:
+        header += f"  ·  breaks {fmt_duration(sum((t.elapsed for t in breaks), dt.timedelta()))}"
+    lines = [header]
     hidden = len(timers) - rows
     if hidden > 0:
         lines.append(f"[dim]… {hidden} earlier[/dim]")
@@ -139,6 +143,8 @@ class HourglassApp(App[None]):
     .paused #countdown { color: $warning; text-style: dim; }
     .overrun #countdown { color: $error; }
     .idle #countdown { color: $text-muted; }
+    .break #countdown { color: $success; }
+    .break.overrun #countdown { color: $warning; }
     NewTimerScreen { align: center middle; }
     #dialog { width: 50; height: auto; padding: 1 2; border: thick $primary; background: $surface; }
     #dialog Input { margin: 1 0 0 0; }
@@ -151,6 +157,7 @@ class HourglassApp(App[None]):
         Binding("p", "toggle", "Pause/Resume", show=False),
         Binding("s", "stop", "Stop"),
         Binding("n", "new", "New"),
+        Binding("b", "take_break", "Break"),
         Binding("l", "toggle_today", "Today"),
         Binding("q", "quit", "Quit"),
     ]
@@ -225,6 +232,7 @@ class HourglassApp(App[None]):
         main.set_class(timer is None, "idle")
         main.set_class(timer is not None and timer.state is TimerState.PAUSED, "paused")
         main.set_class(timer is not None and timer.overrun, "overrun")
+        main.set_class(timer is not None and timer.kind.is_break, "break")
         self.sub_title = "" if timer is None else f"{timer.name} — {timer.state}"
         self._maybe_alert(timer)
 
@@ -234,12 +242,17 @@ class HourglassApp(App[None]):
             return
         self._alerted.add(timer.id)
         self.bell()
-        self.notify(f"Time's up for '{escape(timer.name)}' — press s to stop", title="hourglass",
-                    timeout=15)
+        if timer.kind.is_break:
+            toast = "Break's over — press n to start focusing"
+            title = "hourglass — break's over"
+        else:
+            toast = f"Time's up for '{escape(timer.name)}' — press b for a break, s to stop"
+            title = "hourglass — time's up"
+        self.notify(toast, title="hourglass", timeout=15)
         if self.notifier is not None:
             planned = fmt_duration(timer.planned_duration)
             try:
-                self.notifier("hourglass — time's up", f"{timer.name} ({planned}) is done")
+                self.notifier(title, f"{timer.name} ({planned}) is done")
             except Exception:  # never let a notification failure take down the TUI
                 pass
 
@@ -266,11 +279,18 @@ class HourglassApp(App[None]):
             self._after_action(None)
 
     def action_new(self) -> None:
-        if self.timer is not None:
+        # An active break is fine: starting a focus timer ends it.
+        if self.timer is not None and not self.timer.kind.is_break:
             self.notify(f"'{escape(self.timer.name)}' is still {self.timer.state} — stop it first",
                         severity="warning")
             return
         self.push_screen(NewTimerScreen(), self._start_from_dialog)
+
+    def action_take_break(self) -> None:
+        """Stop the active focus timer (if any) and start the next break (short or long)."""
+        if (timer := self._run(self.service.start_break)) is not None:
+            self.notify(f"{escape(timer.name).capitalize()} — {fmt_duration(timer.planned_duration)}")
+            self._after_action(timer)
 
     def action_toggle_today(self) -> None:
         self._today.display = not self._today.display

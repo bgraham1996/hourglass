@@ -20,15 +20,22 @@ Inside the project, `uv run hourglass …` or `hourglass …` also work without 
 
 | Command | What it does |
 |---|---|
-| `start [NAME] [-m MIN] [-t TAG]…` | Start a timer. Default name `focus`, default plan **25 min**; `-m 0` = open-ended. `-t` repeats. |
+| `start [NAME] [-m MIN] [-t TAG]…` | Start a focus timer. Default name `focus`, default plan **25 min**; `-m 0` = open-ended. `-t` repeats. Ends an active break. |
+| `break [--short \| --long] [-m MIN]` | Take a break: short (5 min) or long (15 min), picked automatically unless forced. Stops an active focus timer. |
 | `status` | Show the active timer: elapsed, remaining (or how far **OVER**), tags, short id. |
 | `pause` / `resume` | Pause and resume. Paused time never counts toward elapsed. |
 | `stop` | Finish the active timer. |
-| `log [--date YYYY-MM-DD \| --days N]` | Timers that ran on a local day (default today) or the last N days, with total time. |
+| `log [--date YYYY-MM-DD \| --days N]` | Timers that ran on a local day (default today) or the last N days, with total time (split into focus / breaks when there were breaks). |
 | `tags` | All known tags. |
 | `tui` | Open the live view — see [[docs/tui|TUI]]. |
 
-Only **one timer can be active** at a time — `start` refuses while one is running or paused.
+Only **one timer can be active** at a time — `start` refuses while a focus timer is running or
+paused, and `break` refuses while on a break.
+
+Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **long break**
+(15 min) after every 4 finished focus timers since the last long break (counted per local day).
+`break` stops an active focus timer first, and `start` ends an active break, so
+`start` → `break` → `start` → … works without separate `stop`s.
 If several are ever active (e.g. old data), `pause`/`resume`/`stop`/`status` take `--id PREFIX`.
 
 ## Example

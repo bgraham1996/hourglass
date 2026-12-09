@@ -12,9 +12,15 @@ import datetime as dt
 from collections.abc import Iterable
 
 from app.repository import TimerRepository
-from timer import Timer, TimerState
+from timer import Timer, TimerKind, TimerState
 
 DEFAULT_MINUTES = 25  # a classic pomodoro
+SHORT_BREAK_MINUTES = 5
+LONG_BREAK_MINUTES = 15
+LONG_BREAK_EVERY = 4  # pomodoros (finished focus timers) per long break
+
+BREAK_MINUTES = {TimerKind.SHORT_BREAK: SHORT_BREAK_MINUTES, TimerKind.LONG_BREAK: LONG_BREAK_MINUTES}
+BREAK_NAMES = {TimerKind.SHORT_BREAK: "short break", TimerKind.LONG_BREAK: "long break"}
 
 
 class TimerError(Exception):
@@ -60,19 +66,61 @@ class TimerService:
     def tags(self) -> list[str]:
         return self.repo.list_tags()
 
+    def pomodoros_since_long_break(self) -> int:
+        """Finished focus timers today since the most recent long break (or the start of the day)."""
+        count = 0
+        for t in reversed(self.today()):
+            if t.kind is TimerKind.LONG_BREAK:
+                break
+            if t.kind is TimerKind.FOCUS and t.state is TimerState.DONE:
+                count += 1
+        return count
+
+    def next_break_kind(self) -> TimerKind:
+        """Long break after every `LONG_BREAK_EVERY` pomodoros, short otherwise."""
+        due = self.pomodoros_since_long_break() >= LONG_BREAK_EVERY
+        return TimerKind.LONG_BREAK if due else TimerKind.SHORT_BREAK
+
     # ------------------------------------------------------------ commands
 
     def start(self, name: str = "focus", minutes: float | None = DEFAULT_MINUTES,
               tags: Iterable[str] = ()) -> Timer:
-        """Start a new timer. `minutes` None or 0 means open-ended (no plan)."""
-        running = self.repo.active()
-        if running:
-            t = running[0]
+        """Start a new focus timer. `minutes` None or 0 means open-ended (no plan).
+
+        An active break is ended first ("back to work"); an active focus timer is an error.
+        """
+        self._end_active(TimerKind.SHORT_BREAK, TimerKind.LONG_BREAK)
+        return self._start(TimerKind.FOCUS, name, minutes, tags)
+
+    def start_break(self, kind: TimerKind | None = None, minutes: float | None = None) -> Timer:
+        """Start a break: short or long (default: `next_break_kind()`), with that kind's length
+        unless `minutes` is given.
+
+        An active focus timer is stopped first ("time's up, take a break"), so it counts
+        toward the long-break cycle; an active break is an error.
+        """
+        if kind is not None and not kind.is_break:
+            raise ValueError(f"not a break kind: {kind}")
+        self._end_active(TimerKind.FOCUS)
+        kind = kind or self.next_break_kind()
+        return self._start(kind, BREAK_NAMES[kind], minutes or BREAK_MINUTES[kind], ())
+
+    def _end_active(self, *kinds: TimerKind) -> None:
+        """Stop the single active timer if it's one of `kinds`; refuse if anything else is active."""
+        active = self.repo.active()
+        if len(active) == 1 and active[0].kind in kinds:
+            active[0].stop()
+            self.repo.save(active[0])
+        elif active:
+            t = active[0]
             raise TimerError(
                 f"'{t.name}' is already {t.state} ({str(t.id)[:8]}) — stop it first"
             )
+
+    def _start(self, kind: TimerKind, name: str, minutes: float | None, tags: Iterable[str]) -> Timer:
         planned = dt.timedelta(minutes=minutes) if minutes else None
-        timer = Timer(name=name, tags=list(tags), planned_duration=planned, clock=self.repo.clock)
+        timer = Timer(name=name, tags=list(tags), planned_duration=planned, kind=kind,
+                      clock=self.repo.clock)
         timer.start()
         self.repo.save(timer)
         return timer
@@ -98,4 +146,5 @@ class TimerService:
         return timer
 
 
-__all__ = ["DEFAULT_MINUTES", "TimerError", "TimerService", "TimerState"]
+__all__ = ["BREAK_MINUTES", "BREAK_NAMES", "DEFAULT_MINUTES", "LONG_BREAK_EVERY", "LONG_BREAK_MINUTES",
+           "SHORT_BREAK_MINUTES", "TimerError", "TimerKind", "TimerService", "TimerState"]

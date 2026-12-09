@@ -20,6 +20,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-09 — [[Break timers]]: `hourglass break` / TUI `b`, short or long by the pomodoro cycle
 - 2026-12-09 — Status report: [[status-2026-12-09]]
 - 2026-12-08 — Project docs written: README, [[docs/overview|overview]], [[architecture]]
 - 2026-12-08 — Textual TUI first pass ([[docs/tui|TUI]])
