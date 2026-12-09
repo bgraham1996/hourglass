@@ -11,7 +11,7 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Pick the next feature: [[Break timers]] follow-ups (configurable lengths, opt-in auto-advance) or the [[Postgres backend]]
+- [ ] Pick the next feature: [[Break timers]] follow-up (opt-in auto-advance) or the [[Postgres backend]]
 
 ## Next
 
@@ -19,6 +19,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] Configurable focus/break lengths and cycle (`config.toml`, `hourglass config`) — 2026-12-09
 - [x] Pomodoro cycle position in the TUI — 2026-12-09
 - [x] Bare `hourglass` opens the TUI (help when not a terminal) — 2026-12-09
 - [x] [[Break timers]] — 2026-12-09

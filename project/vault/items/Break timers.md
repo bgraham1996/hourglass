@@ -30,9 +30,9 @@ Short and long break timers following the pomodoro cycle, so hourglass covers th
 # Decisions
 - **Kind is stored rather than inferred** from the name or plan length, so "since the last long break" is reliable and custom-length breaks still count as breaks.
 - **Finished focus timers count toward the cycle** whether or not they reached their plan. That keeps the rule simple, and open-ended focus timers can't overrun anyway.
-- **Durations are constants** (`SHORT_BREAK_MINUTES`, `LONG_BREAK_MINUTES`, `LONG_BREAK_EVERY` in `app/service.py`). They aren't configurable yet.
+- **Durations are configurable** in the config file. The constants in `app/service.py` are now only the built-in defaults (from `Settings()`).
 
 # Follow-up ideas
-- Make the break lengths and the cycle configurable (env or config file).
+- ~~Make the break lengths and the cycle configurable~~ — done 2026-12-09: `app/config.py` reads `[timers]` from `~/.config/hourglass/config.toml` (`HOURGLASS_CONFIG` overrides the path) into a frozen `Settings`, which is passed to `TimerService(repo, settings)`. `focus_minutes` is configurable too, and `hourglass config` shows the settings in effect.
 - Auto-start the next break or focus timer when the plan is up (an opt-in "flow" mode).
 - ~~Show the cycle position in the TUI~~ — done 2026-12-09: `cycle_text()` line under the status (`●●◐○  pomodoro 3 of 4`). The counting moved to a pure `pomodoros_since_long_break(timers)` in `app/service.py`, so the TUI reuses its already-loaded today list.

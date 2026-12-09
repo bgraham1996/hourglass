@@ -27,13 +27,14 @@ Inside the project, `uv run hourglass …` or `hourglass …` also work without 
 | `stop` | Finish the active timer. |
 | `log [--date YYYY-MM-DD \| --days N]` | Timers that ran on a local day (default today) or the last N days, with total time (split into focus / breaks when there were breaks). |
 | `tags` | All known tags. |
+| `config` | The settings in effect (focus/break lengths, long-break cycle) and the config file path. The output is itself a valid config file. |
 | `tui` | Open the live view — see [[docs/tui|TUI]]. Plain `hourglass` with no command does the same on a terminal; when output is piped it prints help instead. |
 
 Only **one timer can be active** at a time — `start` refuses while a focus timer is running or
 paused, and `break` refuses while on a break.
 
 Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **long break**
-(15 min) after every 4 finished focus timers since the last long break (counted per local day).
+(15 min) after every 4 finished focus timers (all three [[#Settings|configurable]]) since the last long break (counted per local day).
 `break` stops an active focus timer first, and `start` ends an active break, so
 `start` → `break` → `start` → … works without separate `stop`s.
 If several are ever active (e.g. old data), `pause`/`resume`/`stop`/`status` take `--id PREFIX`.
@@ -52,6 +53,21 @@ timers for 2026-12-08
   09:00-10:05     50:00  write report  #work
   total 50:00 across 1 timer(s)
 ```
+
+## Settings
+
+`~/.config/hourglass/config.toml` (or `$XDG_CONFIG_HOME/hourglass/`, or `HOURGLASS_CONFIG`), all keys optional:
+
+```toml
+[timers]
+focus_minutes = 25
+short_break_minutes = 5
+long_break_minutes = 15
+long_break_every = 4
+```
+
+The values above are the defaults. Unknown keys and invalid values are an error (`hourglass: …`,
+exit 1). `-m` still overrides a single timer.
 
 ## Where data lives
 

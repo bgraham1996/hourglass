@@ -34,7 +34,7 @@ the total tick live; a running row shows `09:30-now`.
 | `s` | Stop the timer |
 | `l` | Show / hide the Today panel |
 | `b` | Take a break — stops the focus timer and starts a short or long break (see [[docs/cli\|CLI]] for the rule) |
-| `n` | New timer — dialog for name, minutes (0 = open-ended) and comma-separated tags; `enter` starts, `esc` cancels |
+| `n` | New timer — dialog for name, minutes (prefilled with `focus_minutes` from the config; 0 = open-ended) and comma-separated tags; `enter` starts, `esc` cancels |
 | `q` | Quit — **the timer keeps running** in the database |
 | `ctrl+p` | Textual command palette (themes etc.) |
 

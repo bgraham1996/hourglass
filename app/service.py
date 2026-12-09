@@ -11,15 +11,19 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Iterable
 
+from app.config import Settings
 from app.repository import TimerRepository
 from timer import Timer, TimerKind, TimerState
 
-DEFAULT_MINUTES = 25  # a classic pomodoro
-SHORT_BREAK_MINUTES = 5
-LONG_BREAK_MINUTES = 15
-LONG_BREAK_EVERY = 4  # pomodoros (finished focus timers) per long break
+# Built-in defaults; the effective values come from `TimerService.settings` (app/config.py).
+_DEFAULTS = Settings()
+DEFAULT_MINUTES = _DEFAULTS.focus_minutes  # a classic pomodoro
+SHORT_BREAK_MINUTES = _DEFAULTS.short_break_minutes
+LONG_BREAK_MINUTES = _DEFAULTS.long_break_minutes
+LONG_BREAK_EVERY = _DEFAULTS.long_break_every  # pomodoros (finished focus timers) per long break
 
-BREAK_MINUTES = {TimerKind.SHORT_BREAK: SHORT_BREAK_MINUTES, TimerKind.LONG_BREAK: LONG_BREAK_MINUTES}
+_UNSET = object()  # "use the configured default" for start(minutes=...)
+
 BREAK_NAMES = {TimerKind.SHORT_BREAK: "short break", TimerKind.LONG_BREAK: "long break"}
 
 
@@ -39,8 +43,13 @@ class TimerError(Exception):
 
 
 class TimerService:
-    def __init__(self, repo: TimerRepository) -> None:
+    def __init__(self, repo: TimerRepository, settings: Settings | None = None) -> None:
         self.repo = repo
+        self.settings = settings or Settings()
+
+    def break_minutes(self, kind: TimerKind) -> float:
+        s = self.settings
+        return s.long_break_minutes if kind is TimerKind.LONG_BREAK else s.short_break_minutes
 
     # ------------------------------------------------------------- queries
 
@@ -82,24 +91,27 @@ class TimerService:
         return pomodoros_since_long_break(self.today())
 
     def next_break_kind(self) -> TimerKind:
-        """Long break after every `LONG_BREAK_EVERY` pomodoros, short otherwise."""
-        due = self.pomodoros_since_long_break() >= LONG_BREAK_EVERY
+        """Long break after every `settings.long_break_every` pomodoros, short otherwise."""
+        due = self.pomodoros_since_long_break() >= self.settings.long_break_every
         return TimerKind.LONG_BREAK if due else TimerKind.SHORT_BREAK
 
     # ------------------------------------------------------------ commands
 
-    def start(self, name: str = "focus", minutes: float | None = DEFAULT_MINUTES,
+    def start(self, name: str = "focus", minutes: float | None = _UNSET,  # type: ignore[assignment]
               tags: Iterable[str] = ()) -> Timer:
-        """Start a new focus timer. `minutes` None or 0 means open-ended (no plan).
+        """Start a new focus timer. `minutes` defaults to `settings.focus_minutes`;
+        None or 0 means open-ended (no plan).
 
         An active break is ended first ("back to work"); an active focus timer is an error.
         """
         self._end_active(TimerKind.SHORT_BREAK, TimerKind.LONG_BREAK)
+        if minutes is _UNSET:
+            minutes = self.settings.focus_minutes
         return self._start(TimerKind.FOCUS, name, minutes, tags)
 
     def start_break(self, kind: TimerKind | None = None, minutes: float | None = None) -> Timer:
-        """Start a break: short or long (default: `next_break_kind()`), with that kind's length
-        unless `minutes` is given.
+        """Start a break: short or long (default: `next_break_kind()`), with that kind's
+        configured length unless `minutes` is given.
 
         An active focus timer is stopped first ("time's up, take a break"), so it counts
         toward the long-break cycle; an active break is an error.
@@ -108,7 +120,7 @@ class TimerService:
             raise ValueError(f"not a break kind: {kind}")
         self._end_active(TimerKind.FOCUS)
         kind = kind or self.next_break_kind()
-        return self._start(kind, BREAK_NAMES[kind], minutes or BREAK_MINUTES[kind], ())
+        return self._start(kind, BREAK_NAMES[kind], minutes or self.break_minutes(kind), ())
 
     def _end_active(self, *kinds: TimerKind) -> None:
         """Stop the single active timer if it's one of `kinds`; refuse if anything else is active."""
@@ -151,5 +163,5 @@ class TimerService:
         return timer
 
 
-__all__ = ["pomodoros_since_long_break", "BREAK_MINUTES", "BREAK_NAMES", "DEFAULT_MINUTES", "LONG_BREAK_EVERY", "LONG_BREAK_MINUTES",
+__all__ = ["pomodoros_since_long_break", "BREAK_NAMES", "DEFAULT_MINUTES", "LONG_BREAK_EVERY", "LONG_BREAK_MINUTES",
            "SHORT_BREAK_MINUTES", "TimerError", "TimerKind", "TimerService", "TimerState"]

@@ -20,6 +20,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-09 — Configurable timer lengths and cycle: `~/.config/hourglass/config.toml`, `hourglass config`
 - 2026-12-09 — TUI shows the pomodoro cycle position (`●●◐○  pomodoro 3 of 4`)
 - 2026-12-09 — Bare `hourglass` opens the TUI
 - 2026-12-09 — [[Break timers]]: `hourglass break` / TUI `b`, short or long by the pomodoro cycle

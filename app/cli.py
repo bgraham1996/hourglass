@@ -6,10 +6,12 @@
     hourglass pause | resume | stop
     hourglass log [--date YYYY-MM-DD | --days N]
     hourglass tags
+    hourglass config       # effective settings (break lengths etc.) and the config file path
     hourglass tui          # live view (Textual)
     hourglass              # no command: the live view too (help if not on a terminal)
 
-Global `--db URL` overrides `HOURGLASS_DB_URL` / the default database file.
+Global `--db URL` overrides `HOURGLASS_DB_URL` / the default database file. Timer lengths
+and the pomodoro cycle come from the config file (see app/config.py).
 Times are stored in UTC and shown in local time.
 """
 
@@ -22,10 +24,10 @@ import sys
 from collections.abc import Callable
 from typing import TextIO
 
+from app.config import ConfigError, config_path, load_settings
 from app.db import open_database
 from app.repository import TimerRepository
-from app.service import (DEFAULT_MINUTES, LONG_BREAK_EVERY, LONG_BREAK_MINUTES, SHORT_BREAK_MINUTES,
-                         TimerError, TimerService)
+from app.service import TimerError, TimerService
 from timer import Timer, TimerKind, TimerState, utcnow
 
 
@@ -80,6 +82,8 @@ def _start_reporting(svc: TimerService, out: TextIO, start: Callable[[], Timer])
 
 
 def cmd_start(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
+    if args.minutes is None:  # not given: the configured focus length
+        return _start_reporting(svc, out, lambda: svc.start(args.name, tags=args.tag))
     return _start_reporting(svc, out, lambda: svc.start(args.name, args.minutes, args.tag))
 
 
@@ -157,6 +161,14 @@ def cmd_tags(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     return 0
 
 
+def cmd_config(svc: TimerService | None, args: argparse.Namespace, out: TextIO) -> int:
+    path = config_path()
+    note = "" if path.exists() else "  (not found — using defaults)"
+    print(f"# config file: {path}{note}", file=out)
+    print(args.settings.to_toml(), file=out)
+    return 0
+
+
 def cmd_tui(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     from app.tui import run  # lazy: keep plain CLI commands from importing Textual
 
@@ -190,8 +202,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("start", help="start a focus timer (ends an active break)")
     p.add_argument("name", nargs="?", default="focus", help="what you're working on")
-    p.add_argument("-m", "--minutes", type=float, default=DEFAULT_MINUTES,
-                   help=f"planned length (default {DEFAULT_MINUTES}; 0 = open-ended)")
+    p.add_argument("-m", "--minutes", type=float, default=None,
+                   help="planned length (default: focus_minutes from config, 25 out of the box; "
+                        "0 = open-ended)")
     p.add_argument("-t", "--tag", action="append", default=[], help="tag (repeatable)")
     p.set_defaults(func=cmd_start)
 
@@ -203,9 +216,9 @@ def build_parser() -> argparse.ArgumentParser:
         p.set_defaults(func=_transition(action))
 
     p = sub.add_parser("break", help="take a break (stops the active focus timer)",
-                       description=f"Start a break. Short ({SHORT_BREAK_MINUTES} min) by default; long "
-                                   f"({LONG_BREAK_MINUTES} min) after every {LONG_BREAK_EVERY} finished "
-                                   "focus timers today. An active focus timer is stopped first.")
+                       description="Start a break: short by default, long after every N finished "
+                                   "focus timers today (5 / 15 min and N=4 out of the box; see "
+                                   "`hourglass config`). An active focus timer is stopped first.")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--short", dest="kind", action="store_const", const=TimerKind.SHORT_BREAK,
                    help="force a short break")
@@ -225,6 +238,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_log)
 
     sub.add_parser("tags", help="list known tags").set_defaults(func=cmd_tags)
+    sub.add_parser("config", help="show effective settings and the config file path").set_defaults(
+        func=cmd_config, needs_db=False)
     p = sub.add_parser("tui", help="open the live timer view")
     p.add_argument("--no-notify", action="store_true",
                    help="no desktop notification when a timer's plan is up")
@@ -246,9 +261,17 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], dt.datetime] = ut
             return 0
         args = parser.parse_args([*(["--db", args.db] if args.db else []), "tui"])
 
+    try:
+        args.settings = load_settings()
+    except ConfigError as exc:
+        print(f"hourglass: {exc}", file=err)
+        return 1
+    if not getattr(args, "needs_db", True):
+        return args.func(None, args, out)
+
     db = open_database(args.db)
     try:
-        svc = TimerService(TimerRepository(db, clock=clock))
+        svc = TimerService(TimerRepository(db, clock=clock), args.settings)
         return args.func(svc, args, out)
     except TimerError as exc:
         print(f"hourglass: {exc}", file=err)

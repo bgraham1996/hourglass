@@ -109,11 +109,15 @@ class NewTimerScreen(ModalScreen[NewTimer | None]):
 
     BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
+    def __init__(self, default_minutes: float = DEFAULT_MINUTES) -> None:
+        super().__init__()
+        self.default_minutes = default_minutes
+
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
             yield Label("[b]New timer[/b]")
             yield Input(value="focus", placeholder="what are you working on?", id="name")
-            yield Input(value=str(DEFAULT_MINUTES), placeholder="minutes (0 = open-ended)",
+            yield Input(value=f"{self.default_minutes:g}", placeholder="minutes (0 = open-ended)",
                         type="number", id="minutes")
             yield Input(placeholder="tags, comma separated", id="tags")
             with Horizontal(id="buttons"):
@@ -244,7 +248,8 @@ class HourglassApp(App[None]):
         main = self._main
         self._countdown.update(countdown_text(timer))
         self._status.update(status_text(timer))
-        self._cycle.update(cycle_text(timer, pomodoros_since_long_break(self.today)))
+        self._cycle.update(cycle_text(timer, pomodoros_since_long_break(self.today),
+                                      self.service.settings.long_break_every))
 
         bar = self._progress
         planned = timer.planned_duration if timer else None
@@ -310,7 +315,7 @@ class HourglassApp(App[None]):
             self.notify(f"'{escape(self.timer.name)}' is still {self.timer.state} — stop it first",
                         severity="warning")
             return
-        self.push_screen(NewTimerScreen(), self._start_from_dialog)
+        self.push_screen(NewTimerScreen(self.service.settings.focus_minutes), self._start_from_dialog)
 
     def action_take_break(self) -> None:
         """Stop the active focus timer (if any) and start the next break (short or long)."""

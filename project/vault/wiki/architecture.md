@@ -85,6 +85,11 @@ model and the db library. Each layer has one job:
 - **`app/db.py`**: hourglass's database settings. It picks the URL (`--db`, then
   `HOURGLASS_DB_URL`, then `$XDG_DATA_HOME/hourglass/hourglass.db`) and runs the migrations in
   `app/migrations/` when the database is opened.
+- **`app/config.py`**: user settings. It loads `[timers]` from `~/.config/hourglass/config.toml`
+  (or `HOURGLASS_CONFIG`) into a frozen `Settings` (focus/short/long minutes, `long_break_every`).
+  `cli.main()` loads it once and passes it to `TimerService(repo, settings)`, which the TUI reads
+  for the new-timer default and the cycle line. Bad config is a `ConfigError`, which the CLI reports
+  as `hourglass: …`.
 - **`src/timer.py`**: the domain model. It doesn't depend on storage or a UI. Time comes from an
   injectable `clock`.
 - **`src/libs/db`**: a generic database layer: the `Database` protocol, the SQLite adapter,

@@ -28,11 +28,12 @@ also work.
 
 ```bash
 hourglass start [NAME] [-m MINUTES] [-t TAG]...   # default "focus", 25 min; -m 0 = open-ended
-hourglass break [--short | --long] [-m MINUTES]   # 5-min break, or 15 min every 4th pomodoro
+hourglass break [--short | --long] [-m MINUTES]   # 5-min break, or 15 min every 4th pomodoro (configurable)
 hourglass status                                  # elapsed, remaining / OVER by, tags
 hourglass pause | resume | stop
 hourglass log [--date YYYY-MM-DD | --days N]      # what ran today (or a day / range), with totals
 hourglass tags
+hourglass config                                  # settings in effect + config file path
 hourglass tui [--no-notify]                       # the live view
 hourglass                                         # no command: also the live view
 ```
@@ -48,6 +49,24 @@ Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **l
 `q` quit. Quitting leaves the timer running. When the planned time is up, the terminal bell
 rings and a desktop notification appears (macOS via `osascript`: if nothing shows, allow
 notifications for *Script Editor* in System Settings → Notifications).
+
+### Settings
+
+Timer lengths and the pomodoro cycle are read from `~/.config/hourglass/config.toml`
+(`$XDG_CONFIG_HOME/hourglass/`, or any path in `HOURGLASS_CONFIG`). Every key is optional:
+
+```toml
+[timers]
+focus_minutes = 25        # default `start` / new-timer length
+short_break_minutes = 5
+long_break_minutes = 15
+long_break_every = 4      # finished focus timers per long break
+```
+
+`hourglass config` prints the settings in effect and the file it read. Its output is a valid
+config file, so `hourglass config > ~/.config/hourglass/config.toml` gives you a starting
+point. Unknown keys and bad values are reported as errors rather than silently ignored.
+`-m` on `start`/`break` still overrides a single timer.
 
 ### Where data lives
 
