@@ -22,7 +22,7 @@ from app.db import open_database
 from app.repository import TimerRepository
 from app.service import TimerService
 from app.tui import HourglassApp, NewTimerScreen, countdown_text
-from timer import Timer, TimerState
+from timer import Timer, TimerKind, TimerState
 
 T0 = dt.datetime(2026, 12, 8, 9, 0, tzinfo=dt.UTC)
 
@@ -353,5 +353,40 @@ def test_markup_in_names_is_shown_literally(svc, clock, utc_local_time):
         assert "fix [bold]parser[/bold]" in status(app)
         assert "fix [bold]parser[/bold]" in today(app)
         assert "#[x]" in today(app)
+
+    drive(RecordingApp(svc), scenario)
+
+
+# ------------------------------------------------------------------ look
+
+def test_mode_text():
+    from app.tui import mode_text
+
+    assert mode_text(None) == "idle"
+    t = Timer(name="x", planned_duration=dt.timedelta(minutes=1))
+    t.start()
+    assert mode_text(t) == "focus · running"
+    brk = Timer(kind=TimerKind.LONG_BREAK)
+    brk.start(); brk.pause()
+    assert mode_text(brk) == "long break · paused"
+
+
+def test_cycle_markup_keeps_the_text():
+    from app.tui import cycle_markup, cycle_text
+
+    for kind in (None, TimerKind.FOCUS, TimerKind.SHORT_BREAK, TimerKind.LONG_BREAK):
+        text = cycle_text(None if kind is None else Timer(kind=kind), 2)
+        assert plain(cycle_markup(text, on_break=bool(kind and kind.is_break))) == text
+
+
+def test_theme_and_panel_state(svc, clock):
+    async def scenario(app, pilot):
+        assert app.theme == "hourglass"
+        panel = app.query_one("#timer-panel")
+        assert panel.border_title == "timer" and panel.border_subtitle == "idle"
+        assert app.query_one("#topbar").has_class("idle")
+        svc.start("write"); app.sync()
+        assert panel.border_subtitle == "focus · running"
+        assert not app.query_one("#topbar").has_class("idle")
 
     drive(RecordingApp(svc), scenario)

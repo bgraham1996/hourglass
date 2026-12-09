@@ -13,8 +13,28 @@ hourglass                  # bare command opens the live view
 hourglass tui              # same; or: tui --no-notify
 ```
 
-Shows the active timer as a big countdown with its name, state, plan, elapsed time and tags,
+Shows the active timer as a big countdown with its name, plan, elapsed time and tags,
 plus a progress bar against the plan. Open-ended timers count up instead.
+
+## Look
+
+The view is styled like a terminal dashboard (btop / lazygit): a dark `hourglass` theme
+(`THEME` in `app/tui.py`), stacked **timer**, **cycle** and **today** panels with rounded
+borders and their titles set into the border, a top bar (a state-coloured `hourglass` badge, the
+timer's name, the date and clock), and a footer of accent-coloured key hints.
+
+The timer panel's border, countdown and progress bar follow the timer, and the panel's
+bottom-right corner says what it is (`focus · running`, `short break · paused`, `idle`, …):
+
+| State | Colour |
+|---|---|
+| focus | sand (the accent) |
+| break | green |
+| paused | blue, dimmed digits |
+| overrun | red (amber for an overrunning break) |
+| idle | grey |
+
+The theme can be switched for the session from the command palette (`ctrl+p` → themes).
 
 Under the status line, the **cycle line** shows where you are in the pomodoro cycle: `●` a
 finished pomodoro, `◐` the one in progress, `○` still to go before the long break. For example,
@@ -22,7 +42,7 @@ finished pomodoro, `◐` the one in progress, `○` still to go before the long 
 are done, and *cycle complete* during the long break, after which it starts again at `○○○○`. The
 count is per local day.
 
-Below it, the **Today** panel lists the timers that ran during the current local day (the 6 most
+Below it, the **today** panel lists the timers that ran during the current local day (the 6 most
 recent, with "… N earlier" if there are more), and the day's total. The running timer's row and
 the total tick live; a running row shows `09:30-now`.
 
@@ -42,9 +62,9 @@ the total tick live; a running row shows `09:30-now`.
 
 - When the planned time is up, the terminal bell rings once, an in-app toast and a **desktop
   notification** (with the "Glass" sound) appear, and the countdown turns red and counts the
-  overrun (`+02:03`). Paused timers show dimmed. Each timer alerts once. A focus timer's alert
+  overrun (`+02:03`). Paused timers show dimmed, in blue. Each timer alerts once. A focus timer's alert
   suggests `b`; a break's says *Break's over* and suggests `n`.
-- Breaks show the countdown in green, and the Today panel header adds the day's break total.
+- Breaks show in green, and the today panel's summary line adds the day's break total.
 - Turn the desktop notification off with `hourglass tui --no-notify`.
 - **macOS:** notifications are posted via `osascript`, so they're attributed to *Script Editor*.
   If none show up, enable notifications for Script Editor in System Settings → Notifications.

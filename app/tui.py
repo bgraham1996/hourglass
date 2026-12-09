@@ -20,7 +20,8 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Center, Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Digits, Footer, Header, Input, Label, ProgressBar, Static
+from textual.theme import Theme
+from textual.widgets import Button, Digits, Footer, Input, Label, ProgressBar, Static
 
 from app.cli import fmt_duration, log_line
 from app.service import DEFAULT_MINUTES, LONG_BREAK_EVERY, TimerError, TimerService, pomodoros_since_long_break
@@ -32,6 +33,36 @@ Notifier = Callable[[str, str], object]  # (title, message) -> anything
 TICK_SECONDS = 0.25  # redraw cadence (cheap: in-memory Timer)
 SYNC_SECONDS = 2.0   # DB re-read cadence (picks up changes made by the CLI)
 TODAY_ROWS = 6       # most recent timers shown in the today panel
+
+# A dark, low-chroma palette in the spirit of btop/lazygit: near-black background,
+# hairline panel borders, one warm "sand" accent, and state colours that only show
+# up where they mean something (break = green, paused = blue, overrun = red).
+THEME = Theme(
+    name="hourglass",
+    primary="#E0A458",     # sand
+    secondary="#7AA2F7",
+    accent="#E0A458",
+    foreground="#C9D1D9",
+    background="#0E1116",
+    surface="#0E1116",
+    panel="#161B22",
+    success="#8BD5A0",
+    warning="#E5C07B",
+    error="#F7768E",
+    dark=True,
+    variables={
+        "border": "#E0A458",
+        "border-blurred": "#30363D",
+        "footer-background": "#0E1116",
+        "footer-key-foreground": "#E0A458",
+        "footer-key-background": "#0E1116",
+        "footer-description-foreground": "#6E7681",
+        "footer-item-background": "#0E1116",
+        "input-selection-background": "#E0A458 35%",
+        "block-cursor-background": "#E0A458",
+        "block-cursor-foreground": "#0E1116",
+    },
+)
 
 
 def countdown_text(timer: Timer | None) -> str:
@@ -46,16 +77,33 @@ def countdown_text(timer: Timer | None) -> str:
     return fmt_duration(dt.timedelta(seconds=secs))
 
 
+SEP = "  [dim]·[/dim]  "
+
+
+def key(k: str) -> str:
+    """A key hint, lazygit-style: the key in the accent colour."""
+    return f"[b $primary]{k}[/]"
+
+
 def status_text(timer: Timer | None) -> str:
     if timer is None:
-        return "No active timer — press [b]n[/b] to focus or [b]b[/b] for a break"
-    bits = [f"[b]{escape(timer.name)}[/b]", str(timer.state)]
+        return f"[dim]No active timer — press[/dim] {key('n')} [dim]to focus or[/dim] {key('b')} [dim]for a break[/dim]"
+    bits = [f"[b]{escape(timer.name)}[/b]"]
     if timer.planned_duration is not None:
-        bits.append(f"plan {fmt_duration(timer.planned_duration)}")
-    bits.append(f"elapsed {fmt_duration(timer.elapsed)}")
+        bits.append(f"[dim]plan[/dim] {fmt_duration(timer.planned_duration)}")
+    bits.append(f"[dim]elapsed[/dim] {fmt_duration(timer.elapsed)}")
     if timer.tags:
-        bits.append(escape("#" + " #".join(timer.tags)))
-    return "  ·  ".join(bits)
+        bits.append(f"[$secondary]{escape('#' + ' #'.join(timer.tags))}[/]")
+    return SEP.join(bits)
+
+
+def mode_text(timer: Timer | None) -> str:
+    """The timer panel's border subtitle: what kind of timer, and its state."""
+    if timer is None:
+        return "idle"
+    kind = "focus" if timer.kind is TimerKind.FOCUS else timer.kind.replace("_", " ")
+    state = "overrun" if timer.overrun else str(timer.state)
+    return f"{kind} · {state}"
 
 
 def cycle_text(timer: Timer | None, done: int, every: int = LONG_BREAK_EVERY) -> str:
@@ -79,22 +127,39 @@ def cycle_text(timer: Timer | None, done: int, every: int = LONG_BREAK_EVERY) ->
     return f"{dots}  {label}"
 
 
+def cycle_markup(text: str, on_break: bool = False) -> str:
+    """Colour `cycle_text`'s dots: done/current in the accent (green on a break), to-go dim."""
+    dots, _, label = text.partition("  ")
+    colour = "$success" if on_break else "$primary"
+    dots = (dots.replace("●", f"[{colour}]●[/]").replace("◐", f"[b {colour}]◐[/]")
+                .replace("○", "[dim]○[/dim]"))
+    return f"{dots}  [dim]{label}[/dim]" if label else dots
+
+
 def today_text(timers: list[Timer], rows: int = TODAY_ROWS) -> str:
     """The today panel: a summary header, then the most recent `rows` timers."""
     if not timers:
-        return "[b]Today[/b]  ·  nothing logged yet"
+        return "[dim]nothing logged yet[/dim]"
     total = sum((t.elapsed for t in timers), dt.timedelta())
     noun = "timer" if len(timers) == 1 else "timers"
-    header = f"[b]Today[/b]  ·  {len(timers)} {noun}  ·  total [b]{fmt_duration(total)}[/b]"
+    header = f"[b]{len(timers)}[/b] [dim]{noun}[/dim]{SEP}[dim]total[/dim] [b $primary]{fmt_duration(total)}[/]"
     breaks = [t for t in timers if t.kind.is_break]
     if breaks:
-        header += f"  ·  breaks {fmt_duration(sum((t.elapsed for t in breaks), dt.timedelta()))}"
+        took = fmt_duration(sum((t.elapsed for t in breaks), dt.timedelta()))
+        header += f"{SEP}[dim]breaks[/dim] [$success]{took}[/]"
     lines = [header]
     hidden = len(timers) - rows
     if hidden > 0:
         lines.append(f"[dim]… {hidden} earlier[/dim]")
-    lines += [escape(log_line(t)) for t in timers[-rows:]]
+    lines += [_today_row(t) for t in timers[-rows:]]
     return "\n".join(lines)
+
+
+def _today_row(timer: Timer) -> str:
+    line = escape(log_line(timer))
+    if timer.state is not TimerState.DONE:
+        return f"[b {'$success' if timer.kind.is_break else '$primary'}]{line}[/]"
+    return f"[$success 70%]{line}[/]" if timer.kind.is_break else line
 
 
 # --------------------------------------------------------------------------- #
@@ -114,15 +179,19 @@ class NewTimerScreen(ModalScreen[NewTimer | None]):
         self.default_minutes = default_minutes
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
-            yield Label("[b]New timer[/b]")
-            yield Input(value="focus", placeholder="what are you working on?", id="name")
-            yield Input(value=f"{self.default_minutes:g}", placeholder="minutes (0 = open-ended)",
-                        type="number", id="minutes")
-            yield Input(placeholder="tags, comma separated", id="tags")
+        with Vertical(id="dialog") as dialog:
+            dialog.border_title = "new timer"
+            dialog.border_subtitle = f"{key('enter')} [dim]start[/dim]  {key('esc')} [dim]cancel[/dim]"
+            yield Label("name", classes="field")
+            yield Input(value="focus", placeholder="what are you working on?", id="name", compact=True)
+            yield Label("minutes [dim](0 = open-ended)[/dim]", classes="field")
+            yield Input(value=f"{self.default_minutes:g}", placeholder="minutes",
+                        type="number", id="minutes", compact=True)
+            yield Label("tags [dim](comma separated)[/dim]", classes="field")
+            yield Input(placeholder="deep, writing", id="tags", compact=True)
             with Horizontal(id="buttons"):
-                yield Button("Start", variant="primary", id="start")
-                yield Button("Cancel", id="cancel")
+                yield Button("start", variant="primary", id="start", compact=True)
+                yield Button("cancel", id="cancel", compact=True)
 
     def on_input_submitted(self, _event: Input.Submitted) -> None:
         self._submit()
@@ -158,38 +227,88 @@ class HourglassApp(App[None]):
     TITLE = "hourglass"
 
     CSS = """
-    Screen { align: center middle; }
-    #main { width: 100%; height: auto; }
+    Screen { align: center top; background: $background; }
+
+    /* top bar: badge left, clock right (btop-ish) */
+    #topbar { dock: top; height: 1; background: $panel; }
+    #brand { width: auto; padding: 0 1; background: $primary; color: $background; text-style: bold; }
+    #topstate { width: 1fr; padding: 0 1; color: $text-muted; }
+    #clock { width: auto; padding: 0 1; color: $text-muted; }
+    #topbar.idle #brand { background: $panel-lighten-2; color: $text-muted; }
+    #topbar.break #brand { background: $success; }
+    #topbar.paused #brand { background: $secondary; }
+    #topbar.overrun #brand { background: $error; }
+
+    #main { width: 76; max-width: 100%; height: auto; margin-top: 1; }
     #main Center { height: auto; }
-    #countdown { width: auto; margin: 1 2; }
-    #status { width: auto; content-align: center middle; margin: 0 2; }
-    #cycle { width: auto; margin: 1 2 0 2; color: $text-muted; }
-    #progress { width: 50; margin: 1 2; }
-    #today { width: auto; min-width: 50; margin: 1 2 0 2; padding: 0 1; border-top: solid $panel-lighten-2; }
-    .paused #countdown { color: $warning; text-style: dim; }
-    .overrun #countdown { color: $error; }
+
+    /* panels: rounded hairline borders with the title set into the border */
+    .panel {
+        width: 100%; height: auto; padding: 0 1;
+        border: round $border-blurred;
+        border-title-color: $text-muted; border-title-style: bold;
+        border-subtitle-color: $text-muted;
+    }
+    #timer-panel { border: round $primary; border-title-color: $primary; border-subtitle-color: $primary; }
+    #countdown { width: auto; margin: 1 0 0 0; color: $primary; }
+    #status { width: auto; max-width: 100%; margin: 1 0; }
+    #progress { width: 100%; margin: 0 0 1 0; }
+    #progress Bar { width: 1fr; }
+    #progress Bar > .bar--bar { color: $primary; background: $panel-lighten-1; }
+    #progress Bar > .bar--complete { color: $primary; background: $panel-lighten-1; }
+    #progress PercentageStatus { color: $text-muted; }
+
+    /* state colours: the whole timer panel follows the timer */
+    .idle #timer-panel { border: round $border-blurred; border-title-color: $text-muted; border-subtitle-color: $text-muted; }
     .idle #countdown { color: $text-muted; }
+    .break #timer-panel { border: round $success; border-title-color: $success; border-subtitle-color: $success; }
     .break #countdown { color: $success; }
+    .break #progress Bar > .bar--bar, .break #progress Bar > .bar--complete { color: $success; }
+    .paused #timer-panel { border: round $secondary; border-title-color: $secondary; border-subtitle-color: $secondary; }
+    .paused #countdown { color: $secondary; text-style: dim; }
+    .paused #progress Bar > .bar--bar { color: $secondary; }
+    .overrun #timer-panel, .break.overrun #timer-panel { border: round $error; border-title-color: $error; border-subtitle-color: $error; }
+    .overrun #countdown { color: $error; }
     .break.overrun #countdown { color: $warning; }
-    NewTimerScreen { align: center middle; }
-    #dialog { width: 50; height: auto; padding: 1 2; border: thick $primary; background: $surface; }
-    #dialog Input { margin: 1 0 0 0; }
+    .overrun #progress Bar > .bar--complete { color: $error; }
+
+    #cycle { margin-top: 0; }
+    #today { margin-top: 0; }
+
+    Footer { background: $background; }
+
+    Toast { background: $panel; border-left: outer $primary; }
+    Toast.-error { border-left: outer $error; }
+    Toast.-warning { border-left: outer $warning; }
+
+    NewTimerScreen { align: center middle; background: $background 70%; }
+    #dialog {
+        width: 54; height: auto; padding: 0 2 1 2;
+        border: round $primary; background: $background;
+        border-title-color: $primary; border-title-style: bold;
+        border-subtitle-color: $text-muted;
+    }
+    #dialog .field { margin-top: 1; color: $text-muted; }
+    #dialog Input { background: $panel; }
+    #dialog Input:focus { background: $panel-lighten-1; }
     #buttons { height: auto; margin-top: 1; align-horizontal: right; }
-    #buttons Button { margin-left: 1; }
+    #buttons Button { margin-left: 2; min-width: 10; }
     """
 
     BINDINGS = [
-        Binding("space", "toggle", "Pause/Resume"),
-        Binding("p", "toggle", "Pause/Resume", show=False),
-        Binding("s", "stop", "Stop"),
-        Binding("n", "new", "New"),
-        Binding("b", "take_break", "Break"),
-        Binding("l", "toggle_today", "Today"),
-        Binding("q", "quit", "Quit"),
+        Binding("space", "toggle", "pause/resume"),
+        Binding("p", "toggle", "pause/resume", show=False),
+        Binding("s", "stop", "stop"),
+        Binding("n", "new", "new"),
+        Binding("b", "take_break", "break"),
+        Binding("l", "toggle_today", "today"),
+        Binding("q", "quit", "quit"),
     ]
 
     def __init__(self, service: TimerService, *, notifier: Notifier | None = desktop_notify) -> None:
         super().__init__()
+        self.register_theme(THEME)
+        self.theme = THEME.name
         self.service = service
         self.notifier = notifier  # desktop notification on time-up; None disables
         self.timer: Timer | None = None
@@ -197,18 +316,24 @@ class HourglassApp(App[None]):
         self._alerted: set[UUID] = set()
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        with Horizontal(id="topbar"):
+            yield Static("hourglass", id="brand")
+            yield Static("", id="topstate")
+            yield Static("", id="clock")
         with Vertical(id="main"):
-            with Center():
-                yield Digits("--:--", id="countdown")
-            with Center():
-                yield Static("", id="status")
-            with Center():
-                yield Static("", id="cycle")
-            with Center():
+            with Vertical(id="timer-panel", classes="panel") as panel:
+                panel.border_title = "timer"
+                with Center():
+                    yield Digits("--:--", id="countdown")
+                with Center():
+                    yield Static("", id="status")
                 yield ProgressBar(id="progress", show_eta=False)
-            with Center():
-                yield Static("", id="today")
+            cycle = Static("", id="cycle", classes="panel")
+            cycle.border_title = "cycle"
+            yield cycle
+            today = Static("", id="today", classes="panel")
+            today.border_title = "today"
+            yield today
         yield Footer()
 
     def on_mount(self) -> None:
@@ -216,6 +341,10 @@ class HourglassApp(App[None]):
         # screen, so querying from the tick while the new-timer dialog is open would
         # raise NoMatches.
         self._main = self.query_one("#main", Vertical)
+        self._panel = self.query_one("#timer-panel", Vertical)
+        self._topbar = self.query_one("#topbar", Horizontal)
+        self._topstate = self.query_one("#topstate", Static)
+        self._clock = self.query_one("#clock", Static)
         self._countdown = self.query_one("#countdown", Digits)
         self._status = self.query_one("#status", Static)
         self._cycle = self.query_one("#cycle", Static)
@@ -248,8 +377,13 @@ class HourglassApp(App[None]):
         main = self._main
         self._countdown.update(countdown_text(timer))
         self._status.update(status_text(timer))
-        self._cycle.update(cycle_text(timer, pomodoros_since_long_break(self.today),
-                                      self.service.settings.long_break_every))
+        on_break = timer is not None and timer.kind.is_break
+        self._cycle.update(cycle_markup(cycle_text(timer, pomodoros_since_long_break(self.today),
+                                                   self.service.settings.long_break_every), on_break))
+        self._panel.border_subtitle = mode_text(timer)
+        self._topstate.update("" if timer is None else escape(timer.name))
+        now = dt.datetime.now().astimezone()
+        self._clock.update(f"{now:%a %d %b}  [b]{now:%H:%M}[/b]")
 
         bar = self._progress
         planned = timer.planned_duration if timer else None
@@ -260,10 +394,11 @@ class HourglassApp(App[None]):
 
         self._today.update(today_text(self.today))
 
-        main.set_class(timer is None, "idle")
-        main.set_class(timer is not None and timer.state is TimerState.PAUSED, "paused")
-        main.set_class(timer is not None and timer.overrun, "overrun")
-        main.set_class(timer is not None and timer.kind.is_break, "break")
+        for node in (main, self._topbar):
+            node.set_class(timer is None, "idle")
+            node.set_class(timer is not None and timer.state is TimerState.PAUSED, "paused")
+            node.set_class(timer is not None and timer.overrun, "overrun")
+            node.set_class(on_break, "break")
         self.sub_title = "" if timer is None else f"{timer.name} — {timer.state}"
         self._maybe_alert(timer)
 
