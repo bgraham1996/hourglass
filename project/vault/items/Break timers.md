@@ -35,4 +35,4 @@ Short and long break timers following the pomodoro cycle, so hourglass covers th
 # Follow-up ideas
 - Make the break lengths and the cycle configurable (env or config file).
 - Auto-start the next break or focus timer when the plan is up (an opt-in "flow" mode).
-- Show the cycle position in the TUI status (e.g. `pomodoro 3/4`).
+- ~~Show the cycle position in the TUI~~ — done 2026-12-09: `cycle_text()` line under the status (`●●◐○  pomodoro 3 of 4`). The counting moved to a pure `pomodoros_since_long_break(timers)` in `app/service.py`, so the TUI reuses its already-loaded today list.

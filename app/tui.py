@@ -23,7 +23,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Digits, Footer, Header, Input, Label, ProgressBar, Static
 
 from app.cli import fmt_duration, log_line
-from app.service import DEFAULT_MINUTES, TimerError, TimerService
+from app.service import DEFAULT_MINUTES, LONG_BREAK_EVERY, TimerError, TimerService, pomodoros_since_long_break
 from libs.ux import desktop_notify
 from timer import Timer, TimerKind, TimerState
 
@@ -56,6 +56,27 @@ def status_text(timer: Timer | None) -> str:
     if timer.tags:
         bits.append(escape("#" + " #".join(timer.tags)))
     return "  ·  ".join(bits)
+
+
+def cycle_text(timer: Timer | None, done: int, every: int = LONG_BREAK_EVERY) -> str:
+    """Where we are in the pomodoro cycle, e.g. `●●◐○  pomodoro 3 of 4`.
+
+    `done` is finished focus timers since the last long break: ● done, ◐ the focus
+    timer in progress, ○ still to go. A long break shows the full cycle it rewards.
+    """
+    kind = timer.kind if timer is not None else None
+    if kind is TimerKind.LONG_BREAK:
+        return f"{'●' * every}  long break · cycle complete"
+    filled = min(done, every)
+    current = kind is TimerKind.FOCUS and done < every
+    dots = "●" * filled + "◐" * current + "○" * (every - filled - current)
+    due = done >= every
+    if kind is TimerKind.FOCUS:
+        label = f"pomodoro {done + 1}" + (" · long break due" if due else f" of {every}")
+    else:
+        label = f"{done} of {every} done"
+        label += " · long break due" if due else (" · on a short break" if kind else "")
+    return f"{dots}  {label}"
 
 
 def today_text(timers: list[Timer], rows: int = TODAY_ROWS) -> str:
@@ -138,6 +159,7 @@ class HourglassApp(App[None]):
     #main Center { height: auto; }
     #countdown { width: auto; margin: 1 2; }
     #status { width: auto; content-align: center middle; margin: 0 2; }
+    #cycle { width: auto; margin: 1 2 0 2; color: $text-muted; }
     #progress { width: 50; margin: 1 2; }
     #today { width: auto; min-width: 50; margin: 1 2 0 2; padding: 0 1; border-top: solid $panel-lighten-2; }
     .paused #countdown { color: $warning; text-style: dim; }
@@ -178,6 +200,8 @@ class HourglassApp(App[None]):
             with Center():
                 yield Static("", id="status")
             with Center():
+                yield Static("", id="cycle")
+            with Center():
                 yield ProgressBar(id="progress", show_eta=False)
             with Center():
                 yield Static("", id="today")
@@ -190,6 +214,7 @@ class HourglassApp(App[None]):
         self._main = self.query_one("#main", Vertical)
         self._countdown = self.query_one("#countdown", Digits)
         self._status = self.query_one("#status", Static)
+        self._cycle = self.query_one("#cycle", Static)
         self._progress = self.query_one("#progress", ProgressBar)
         self._today = self.query_one("#today", Static)
         self.sync()
@@ -219,6 +244,7 @@ class HourglassApp(App[None]):
         main = self._main
         self._countdown.update(countdown_text(timer))
         self._status.update(status_text(timer))
+        self._cycle.update(cycle_text(timer, pomodoros_since_long_break(self.today)))
 
         bar = self._progress
         planned = timer.planned_duration if timer else None

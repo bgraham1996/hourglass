@@ -16,6 +16,12 @@ hourglass tui              # same; or: tui --no-notify
 Shows the active timer as a big countdown with its name, state, plan, elapsed time and tags,
 plus a progress bar against the plan. Open-ended timers count up instead.
 
+Under the status line, the **cycle line** shows where you are in the pomodoro cycle: `●` a
+finished pomodoro, `◐` the one in progress, `○` still to go before the long break. For example,
+`●●◐○  pomodoro 3 of 4` or `●●○○  2 of 4 done · on a short break`. It says *long break due* once 4
+are done, and *cycle complete* during the long break, after which it starts again at `○○○○`. The
+count is per local day.
+
 Below it, the **Today** panel lists the timers that ran during the current local day (the 6 most
 recent, with "… N earlier" if there are more), and the day's total. The running timer's row and
 the total tick live; a running row shows `09:30-now`.

@@ -300,3 +300,46 @@ def test_tui_new_allowed_during_a_break(svc):
 
     drive(RecordingApp(svc), scenario)
     assert svc.repo.get(brk.id).state is TimerState.DONE
+
+
+# ------------------------------------------------------------------ cycle position
+
+@pytest.mark.parametrize("kind, done, expected", [
+    (None, 0, "○○○○  0 of 4 done"),
+    (None, 2, "●●○○  2 of 4 done"),
+    (None, 4, "●●●●  4 of 4 done · long break due"),
+    (TimerKind.FOCUS, 0, "◐○○○  pomodoro 1 of 4"),
+    (TimerKind.FOCUS, 3, "●●●◐  pomodoro 4 of 4"),
+    (TimerKind.FOCUS, 4, "●●●●  pomodoro 5 · long break due"),
+    (TimerKind.SHORT_BREAK, 2, "●●○○  2 of 4 done · on a short break"),
+    (TimerKind.SHORT_BREAK, 4, "●●●●  4 of 4 done · long break due"),
+    (TimerKind.LONG_BREAK, 0, "●●●●  long break · cycle complete"),
+])
+def test_cycle_text(kind, done, expected):
+    from app.tui import cycle_text
+
+    timer = None if kind is None else Timer(kind=kind)
+    assert cycle_text(timer, done) == expected
+
+
+def test_tui_cycle_line_follows_the_cycle(svc, clock):
+    def cycle(app) -> str:
+        return plain(app.query_one("#cycle", Static).content)
+
+    async def scenario(app, pilot):
+        assert cycle(app) == "○○○○  0 of 4 done"
+        for n in range(1, LONG_BREAK_EVERY + 1):
+            await pilot.press("n")
+            await pilot.press("enter")
+            await pilot.pause()
+            assert f"pomodoro {n} of 4" in cycle(app)
+            clock.advance(minutes=25)
+            await pilot.press("b")  # stops the pomodoro, starts the break
+            if n < LONG_BREAK_EVERY:
+                assert cycle(app).endswith(f"{n} of 4 done · on a short break")
+            clock.advance(minutes=5)
+        assert cycle(app) == "●●●●  long break · cycle complete"
+        await pilot.press("s")
+        assert cycle(app) == "○○○○  0 of 4 done"  # a fresh cycle after the long break
+
+    drive(RecordingApp(svc), scenario)

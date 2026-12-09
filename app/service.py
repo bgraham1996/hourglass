@@ -23,6 +23,17 @@ BREAK_MINUTES = {TimerKind.SHORT_BREAK: SHORT_BREAK_MINUTES, TimerKind.LONG_BREA
 BREAK_NAMES = {TimerKind.SHORT_BREAK: "short break", TimerKind.LONG_BREAK: "long break"}
 
 
+def pomodoros_since_long_break(timers: Iterable[Timer]) -> int:
+    """Finished focus timers after the last long break in `timers` (ordered by start)."""
+    count = 0
+    for t in reversed(list(timers)):
+        if t.kind is TimerKind.LONG_BREAK:
+            break
+        if t.kind is TimerKind.FOCUS and t.state is TimerState.DONE:
+            count += 1
+    return count
+
+
 class TimerError(Exception):
     """A user-facing problem (no active timer, invalid transition, ...)."""
 
@@ -68,13 +79,7 @@ class TimerService:
 
     def pomodoros_since_long_break(self) -> int:
         """Finished focus timers today since the most recent long break (or the start of the day)."""
-        count = 0
-        for t in reversed(self.today()):
-            if t.kind is TimerKind.LONG_BREAK:
-                break
-            if t.kind is TimerKind.FOCUS and t.state is TimerState.DONE:
-                count += 1
-        return count
+        return pomodoros_since_long_break(self.today())
 
     def next_break_kind(self) -> TimerKind:
         """Long break after every `LONG_BREAK_EVERY` pomodoros, short otherwise."""
@@ -146,5 +151,5 @@ class TimerService:
         return timer
 
 
-__all__ = ["BREAK_MINUTES", "BREAK_NAMES", "DEFAULT_MINUTES", "LONG_BREAK_EVERY", "LONG_BREAK_MINUTES",
+__all__ = ["pomodoros_since_long_break", "BREAK_MINUTES", "BREAK_NAMES", "DEFAULT_MINUTES", "LONG_BREAK_EVERY", "LONG_BREAK_MINUTES",
            "SHORT_BREAK_MINUTES", "TimerError", "TimerKind", "TimerService", "TimerState"]
