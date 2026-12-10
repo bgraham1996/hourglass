@@ -20,13 +20,19 @@ Inside the project, `uv run hourglass …` or `hourglass …` also work without 
 
 | Command | What it does |
 |---|---|
-| `start [NAME] [-m MIN] [-t TAG]… [-P CODE] [--sub \| --in REF]` | Start a focus timer. Default name `focus`; open-ended unless `-m` or `focus_minutes` gives a plan (**25 min** in pomodoro mode); `-m 0` = open-ended. `-t` repeats. `-P` sets the project code. `--sub` starts it inside the newest running timer, `--in` inside a named one. Other timers keep running; an active break ends. |
+| `start [NAME] [-T KEY] [-m MIN] [-t TAG]… [-P CODE] [--sub \| --in REF]` | Start a focus timer (`-T`: from a template; the other options override it, and `-t` adds tags). Default name `focus`; open-ended unless `-m` or `focus_minutes` gives a plan (**25 min** in pomodoro mode); `-m 0` = open-ended. `-t` repeats. `-P` sets the project code. `--sub` starts it inside the newest running timer, `--in` inside a named one. Other timers keep running; an active break ends. |
 | `break [--short \| --long] [-m MIN]` | Take a break: running timers pause until it ends. Free mode: an untimed `break` (`-m` times it; `--short`/`--long` use those lengths). Pomodoro mode: short (5 min) or long (15 min), picked automatically unless forced, and the current pomodoro is stopped. |
 | `status [--id PREFIX \| --name NAME]` | Every active timer (children indented), or one: elapsed, remaining (or how far **OVER**), project, tags, short id. |
 | `pause` / `resume` `[--id PREFIX \| --name NAME]` | Pause and resume (default: the newest running / paused timer). A master's children pause and resume with it. Paused time never counts toward elapsed. |
 | `stop [--id PREFIX \| --name NAME \| --all]` | Finish a timer (default: the newest running one), with its children. `--all` stops everything. |
 | `log [--date YYYY-MM-DD \| --days N] [-P CODE]` | Timers that ran on a local day (default today) or the last N days, with total time (split into focus / breaks when there were breaks). `-P` shows only one project. A `by project` line splits the time when more than one project appears. |
 | `tags` | All known tags. |
+| `templates [list]` | Every template: key, name, length, project, tags, `child`, quick key, and where it comes from (`db`, `config`, or `db, overrides config`). |
+| `templates add KEY [NAME] [-m MIN] [-t TAG]… [-P CODE] [--break] [--child] [--quick-key K]` | Add a database template (or replace one with that key). |
+| `templates edit KEY [--name N] [-m MIN] [-t TAG]… [--no-tags] [-P CODE] [--break \| --focus] [--child \| --no-child] [--quick-key K]` | Change only the given fields. Editing a config default stores a database override; `''` clears `-P`/`--quick-key`; `-t` replaces the tags. |
+| `templates save KEY [--id PREFIX] [--quick-key K]` | Save a timer's settings as a template: the newest active one (or `--id`), else the last timer today. |
+| `templates rm KEY` | Delete a database template (a config default can't be removed here; an overridden one shows again). |
+| `templates export [KEY…]` | Print templates as `[templates.*]` TOML, ready for the config file. |
 | `projects` | Every project code with its timer count, total running time and last use, most recent first. |
 | `config` | The settings in effect (mode, focus/break lengths, long-break cycle, theme) and the config file path. The output is itself a valid config file. |
 | `tui` | Open the live view — see [[docs/tui|TUI]]. Plain `hourglass` with no command does the same on a terminal; when output is piped it prints help instead. |
@@ -69,6 +75,12 @@ day). A master doesn't count as a pomodoro; its children do. `break` **stops the
 `start` → `break` → `start` → … works without separate `stop`s, and a session waits out its breaks.
 
 In both modes `break` refuses while on a break.
+
+**Templates** are presets for `start -T KEY`. Database templates are created with `templates
+add`/`save` (or in the TUI); `[templates.<key>]` tables in the config file add read-only defaults,
+and a database template with the same key wins. A `child` template starts inside the newest
+running master when there is one, otherwise top-level. A `break` template starts a break with its
+name and length. Quick keys are for the TUI and can't be one of its own keys.
 
 ## Example
 

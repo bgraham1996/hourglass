@@ -71,6 +71,9 @@ the total tick live; a running row shows `09:30-now`.
 | `S` | Stop every active timer (not in the footer, to save space) |
 | `c` | New **child** timer inside the selected master (or the selected child's master); the dialog says which. A blank project means the master's. Hidden when nothing can hold a child; warns if the master is paused |
 | `l` | Show / hide the Today panel |
+| `t` | **Templates** picker: `enter` starts the highlighted template, `a` adds one, `e` edits it (a config default gets a database override), `d` deletes it (database templates only), `esc` closes |
+| `T` | Save the selected timer as a template (a dialog asks for its key; not in the footer) |
+| a template's quick key | Starts that template (main screen only; dialogs get the key as typing) |
 | `b` | Take a break — running timers pause until it ends. Free mode: an untimed break. Pomodoro mode: stops the current pomodoro and starts a short or long break (see [[docs/cli\|CLI]] for the rules) |
 | `n` | New top-level timer, alongside any others — dialog for name, minutes (prefilled with the default plan: `focus_minutes`, or 0 = open-ended in free mode, 25 in pomodoro mode), an optional project code and comma-separated tags; `enter` starts, `esc` cancels. The new timer is selected |
 | `q` | Quit — **timers keep running** in the database |

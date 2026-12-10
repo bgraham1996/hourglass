@@ -21,6 +21,8 @@ Front-ends only translate input/output; the rules live here:
   by default the most recently started timer the action applies to.
 - **Tracked time** counts top-level timers only, with overlaps counted once
   (`tracked_time`): children break a master's time down, they don't add to it.
+- **Templates** come from the database plus the config file's defaults (the
+  database wins on a key clash); see app/templates.py.
 """
 
 from __future__ import annotations
@@ -30,7 +32,8 @@ from collections.abc import Iterable
 from uuid import UUID
 
 from app.config import POMODORO_FOCUS_MINUTES, Settings
-from app.repository import ProjectSummary, TimerRepository
+from app.repository import ProjectSummary, TemplateRepository, TimerRepository
+from app.templates import Template, TemplateError, check_quick_keys, make_template, merge
 from timer import Timer, TimerKind, TimerState, normalise_project
 
 # Built-in defaults; the effective values come from `TimerService.settings` (app/config.py).
@@ -129,6 +132,7 @@ class TimerService:
     def __init__(self, repo: TimerRepository, settings: Settings | None = None) -> None:
         self.repo = repo
         self.settings = settings or Settings()
+        self.template_repo = TemplateRepository(repo.db)
 
     def break_minutes(self, kind: TimerKind) -> float:
         s = self.settings
@@ -257,7 +261,8 @@ class TimerService:
                 project = master.project
             return self._start(TimerKind.FOCUS, name, minutes, tags, project, master)
 
-    def start_break(self, kind: TimerKind | None = None, minutes: float | None = None) -> Timer:
+    def start_break(self, kind: TimerKind | None = None, minutes: float | None = None,
+                    name: str | None = None) -> Timer:
         """Start a break. Everything that's running is paused until the break ends, and
         an active break is an error.
 
@@ -278,16 +283,18 @@ class TimerService:
                                  "— stop it first")
             if not self.settings.pomodoro:
                 if kind is None:
-                    brk = self._start(TimerKind.SHORT_BREAK, FREE_BREAK_NAME, minutes, ())
+                    brk = self._start(TimerKind.SHORT_BREAK, name or FREE_BREAK_NAME, minutes, ())
                 else:
-                    brk = self._start(kind, BREAK_NAMES[kind], minutes or self.break_minutes(kind), ())
+                    brk = self._start(kind, name or BREAK_NAMES[kind],
+                                      minutes or self.break_minutes(kind), ())
             else:
                 pomodoro = _newest(t for t in active
                                    if t.kind is TimerKind.FOCUS and not self._is_master(t))
                 if pomodoro is not None:
                     self._stop_tree(pomodoro)
                 kind = kind or self.next_break_kind()
-                brk = self._start(kind, BREAK_NAMES[kind], minutes or self.break_minutes(kind), ())
+                brk = self._start(kind, name or BREAK_NAMES[kind],
+                                  minutes or self.break_minutes(kind), ())
             for t in self.repo.active():
                 if t.state is RUNNING and t.id != brk.id:
                     t.pause()
@@ -342,6 +349,90 @@ class TimerService:
                 t.paused_by = None
                 self.repo.save(t)
             return stopped
+
+    # ----------------------------------------------------------- templates
+
+    def templates(self) -> list[Template]:
+        """Database templates plus config defaults, by key (the database wins), sorted."""
+        return merge(self.template_repo.list(), self.settings.templates)
+
+    def template(self, key: str) -> Template:
+        found = next((t for t in self.templates() if t.key == key), None)
+        if found is None:
+            known = ", ".join(t.key for t in self.templates()) or "none yet"
+            raise TimerError(f"no template {key!r} (templates: {known})")
+        return found
+
+    def save_template(self, key: str, **fields) -> Template:
+        """Create or replace a database template. `fields` are `make_template`'s.
+
+        Saving a key that's a config default stores an override of it.
+        """
+        try:
+            template = make_template(key, **fields)
+            others = [t for t in self.templates() if t.key != key]
+            check_quick_keys([*others, template])
+        except TemplateError as exc:
+            raise TimerError(str(exc)) from None
+        self.template_repo.save(template)
+        return template
+
+    def edit_template(self, key: str, **changes) -> Template:
+        """Change some fields of a template; editing a config default stores an override."""
+        current = self.template(key)
+        fields = {f: getattr(current, f) for f in
+                  ("name", "minutes", "tags", "project", "kind", "child", "quick_key")}
+        fields.update(changes)
+        return self.save_template(key, **fields)
+
+    def delete_template(self, key: str) -> Template:
+        """Delete a database template. A config default with the same key shows again."""
+        stored = self.template_repo.get(key)
+        if stored is None:
+            if any(t.key == key for t in self.settings.templates):
+                raise TimerError(f"template {key!r} is a default from the config file — "
+                                 "remove it there")
+            raise TimerError(f"no template {key!r}")
+        self.template_repo.delete(key)
+        return stored
+
+    def template_from_timer(self, key: str, id_prefix: str | None = None,
+                            quick_key: str | None = None) -> Template:
+        """Save a timer's settings as a template: the active one by id prefix (default: the
+        newest), or, with nothing active, the last timer today."""
+        timer = self.find(id_prefix) if id_prefix or self.repo.active() else None
+        if timer is None:
+            today = self.today()
+            if not today:
+                raise TimerError("no timer to make a template from")
+            timer = today[-1]
+        minutes = None if timer.planned_duration is None else timer.planned_duration.total_seconds() / 60
+        return self.save_template(key, name=timer.name, minutes=minutes, tags=timer.tags,
+                                  project=timer.project,
+                                  kind="break" if timer.kind.is_break else "focus",
+                                  child=timer.parent_id is not None, quick_key=quick_key)
+
+    def start_template(self, key: str, *, name: str | None = None,
+                       minutes: float | None = _UNSET,  # type: ignore[assignment]
+                       tags: Iterable[str] = (), project: str | None = None,
+                       parent: UUID | None = None, top: bool = False) -> Timer:
+        """Start a timer from a template. Given arguments win over the template's values;
+        extra `tags` are added to the template's.
+
+        A `child` template starts inside the newest running master (or `parent`), or as
+        a top-level timer when none is running or `top` is set.
+        """
+        t = self.template(key)
+        if minutes is _UNSET:
+            minutes = t.minutes
+        if t.is_break:
+            return self.start_break(minutes=minutes, name=name or t.name)
+        if parent is None and t.child and not top:
+            masters = [m for m in self.repo.active() if m.parent_id is None
+                       and m.kind is TimerKind.FOCUS and m.state is RUNNING]
+            parent = None if not masters else self.resolve_parent().id
+        return self.start(name or t.name, minutes, [*t.tags, *tags],
+                          project if project is not None else t.project, parent)
 
     # ------------------------------------------------------------- helpers
 

@@ -13,6 +13,10 @@
     [ui]
     theme = "hourglass"       # or "terminal": follow the terminal's own colours
 
+    [templates.deep]          # default templates (see app/templates.py); any number
+    name = "deep work"
+    minutes = 90
+
 Every key is optional; a missing file means all defaults. Unknown keys and bad
 values are errors (so a typo doesn't silently fall back to a default).
 """
@@ -22,15 +26,19 @@ from __future__ import annotations
 import os
 import tomllib
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field, fields
 from pathlib import Path
+
+from app.templates import Template, TemplateError, check_quick_keys, from_mapping
+from app.templates import to_toml as template_toml
 
 CONFIG_ENV = "HOURGLASS_CONFIG"
 THEMES = ("hourglass", "terminal")  # [ui] theme values; app/tui.py maps them to Textual themes
 
 POMODORO_FOCUS_MINUTES = 25  # a classic pomodoro: the focus length in pomodoro mode when unset
 
-# Which [section] each Settings field lives in.
+# Which [section] each plain Settings field lives in. `[templates.<key>]` tables are
+# handled separately: they become `Settings.templates`.
 SECTIONS = {
     "mode": ("pomodoro",),
     "timers": ("focus_minutes", "short_break_minutes", "long_break_minutes", "long_break_every"),
@@ -52,6 +60,9 @@ class Settings:
     theme: str = "hourglass"
     # Free mode (False) is plain time tracking; pomodoro mode adds the focus/break cycle.
     pomodoro: bool = False
+    # Default templates from [templates.<key>] tables, sorted by key (read-only here;
+    # templates created from hourglass live in the database).
+    templates: tuple[Template, ...] = field(default=())
 
     @property
     def default_focus_minutes(self) -> float | None:
@@ -61,7 +72,7 @@ class Settings:
         return POMODORO_FOCUS_MINUTES if self.pomodoro else None
 
     def to_toml(self) -> str:
-        values = asdict(self)
+        values = {f.name: getattr(self, f.name) for f in fields(self)}
         blocks = []
         for section, keys in SECTIONS.items():
             lines = [f"[{section}]"]
@@ -72,6 +83,7 @@ class Settings:
                 else:
                     lines.append(f"{k} = {_fmt(values[k])}")
             blocks.append("\n".join(lines))
+        blocks += [template_toml(t) for t in self.templates]
         return "\n\n".join(blocks)
 
 
@@ -102,12 +114,12 @@ def load_settings(path: Path | None = None, env: Mapping[str, str] = os.environ)
 
 
 def parse_settings(data: Mapping, source: str = "config") -> Settings:
-    unknown_sections = set(data) - set(SECTIONS)
+    unknown_sections = set(data) - set(SECTIONS) - {"templates"}
     if unknown_sections:
-        expected = ", ".join(f"[{s}]" for s in SECTIONS)
+        expected = ", ".join([*(f"[{s}]" for s in SECTIONS), "[templates.<key>]"])
         raise ConfigError(f"{source}: unknown section(s) {sorted(unknown_sections)}; expected {expected}")
 
-    values: dict[str, float | int | str | bool] = {}
+    values: dict[str, object] = {}
     for section, known in SECTIONS.items():
         table = data.get(section, {})
         if not isinstance(table, Mapping):
@@ -119,7 +131,19 @@ def parse_settings(data: Mapping, source: str = "config") -> Settings:
         for key, value in table.items():
             _check(source, section, key, value)
             values[key] = value
+    values["templates"] = _parse_templates(data.get("templates", {}), source)
     return Settings(**values)
+
+
+def _parse_templates(table: object, source: str) -> tuple[Template, ...]:
+    if not isinstance(table, Mapping):
+        raise ConfigError(f"{source}: [templates] must hold [templates.<key>] tables")
+    try:
+        templates = tuple(from_mapping(key, t, source="config") for key, t in sorted(table.items()))
+        check_quick_keys(templates)
+    except TemplateError as exc:
+        raise ConfigError(f"{source}: {exc}") from None
+    return templates
 
 
 def _check(source: str, section: str, key: str, value: object) -> None:

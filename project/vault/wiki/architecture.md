@@ -86,7 +86,10 @@ model and the db library. Each layer has one job:
   for display. Pure helpers `tracked_time()`, `tree_order()` and `pomodoros_since_long_break()`
   are shared with the CLI and TUI. It runs SQL only through the repository.
 - **`app/repository.py`**: `TimerRepository`. It owns every SQL statement and every conversion
-  between a `Timer` and database rows.
+  between a `Timer` and database rows. `TemplateRepository` does the same for `templates`.
+- **`app/templates.py`**: the `Template` model and the validation, merge and TOML conversion
+  shared by config defaults and database templates (no storage). `RESERVED_KEYS` lists the TUI
+  keys a quick key can't use.
 - **`app/db.py`**: hourglass's database settings. It picks the URL (`--db`, then
   `HOURGLASS_DB_URL`, then `$XDG_DATA_HOME/hourglass/hourglass.db`) and runs the migrations in
   `app/migrations/` when the database is opened.
@@ -265,6 +268,7 @@ erDiagram
     timers ||--o{ timer_tags : "ON DELETE CASCADE"
     tags ||--o{ timer_tags : "ON DELETE CASCADE"
     projects ||--o{ timers : "project_code"
+    projects ||--o{ templates : "project_code"
     timers {
         TEXT id PK "uuid4"
         TEXT name
@@ -280,6 +284,16 @@ erDiagram
         TEXT code PK "free text, trimmed"
         TEXT name "nullable display name"
         INTEGER archived "0 or 1"
+    }
+    templates {
+        TEXT key PK
+        TEXT name
+        INTEGER planned_seconds "NULL = open-ended (005)"
+        TEXT tags "JSON list"
+        TEXT project_code FK
+        TEXT kind "focus|break"
+        INTEGER child "0 or 1"
+        TEXT quick_key "UNIQUE"
     }
     timer_segments {
         TEXT timer_id PK,FK

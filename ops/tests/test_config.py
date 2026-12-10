@@ -204,7 +204,8 @@ def test_sections_cover_every_setting():
 
     from app.config import SECTIONS
 
-    assert sorted(k for keys in SECTIONS.values() for k in keys) == sorted(f.name for f in fields(Settings))
+    plain = sorted(f.name for f in fields(Settings) if f.name != "templates")  # [templates.<key>] tables
+    assert sorted(k for keys in SECTIONS.values() for k in keys) == plain
 
 
 def test_theme_setting():

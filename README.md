@@ -34,6 +34,7 @@ hourglass pause | resume | stop [--id ID | --name NAME]   # stop also takes --al
 hourglass log [--date YYYY-MM-DD | --days N] [-P CODE]  # what ran today (or a day / range), with totals
 hourglass tags
 hourglass projects                                # project codes with their total time
+hourglass templates [add|edit|save|rm|export]     # timer presets; start one with start -T KEY
 hourglass config                                  # settings in effect + config file path
 hourglass tui [--no-notify]                       # the live view
 hourglass                                         # no command: also the live view
@@ -68,11 +69,33 @@ day). The TUI shows a cycle line (`●●◐○  pomodoro 3 of 4`). `start` → 
 without separate `stop`s.
 
 **TUI keys:** `j`/`k` select a timer · `space`/`p` pause/resume · `s` stop · `S` stop all ·
-`n` new timer · `c` new child timer inside the selected one · `b` break · `l` show/hide today's log ·
-`q` quit. With several timers active, a timers panel lists them and the keys act on the selected
+`n` new timer · `c` new child timer inside the selected one · `b` break · `t` templates (enter
+starts; `a`/`e`/`d` add, edit, delete) · `T` save the selected timer as a template · a template's
+quick key starts it · `l` show/hide today's log · `q` quit. With several timers active, a timers panel lists them and the keys act on the selected
 one. Quitting leaves timers running. When the planned time is up, the terminal bell
 rings and a desktop notification appears (macOS via `osascript`: if nothing shows, allow
 notifications for *Script Editor* in System Settings → Notifications).
+
+### Templates
+
+Templates are presets for timers you start often: a name, length, tags, project, and whether it's a
+break or a child timer. Start one with `hourglass start -T KEY` (other options override it; `-t`
+adds tags), from the TUI's `t` picker, or with its **quick key** in the TUI.
+
+```bash
+hourglass templates                                   # list them (and where each comes from)
+hourglass templates add standup "daily standup" -m 15 -t meeting -P team --quick-key u
+hourglass templates add review -m 25 -t code --child  # starts inside the running master
+hourglass templates edit standup -m 10                # change some fields
+hourglass templates save write                        # the newest timer's settings, as a template
+hourglass templates rm standup
+hourglass templates export > templates.toml           # as [templates.*] TOML
+hourglass start -T standup
+```
+
+Templates you create live in the database. A few **defaults** can live in the config file as
+`[templates.<key>]` tables (see below). They're read-only from hourglass: `edit` stores a
+database copy that overrides the default, and `rm` on that copy brings the default back.
 
 ### Settings
 
@@ -91,6 +114,15 @@ long_break_every = 4      # finished focus timers per long break (pomodoro mode)
 
 [ui]
 theme = "hourglass"       # or "terminal" to follow your terminal's colour scheme
+
+[templates.deep]          # default templates: any number of these, all keys optional
+name = "deep work"        # default: the key
+minutes = 90              # omit for open-ended
+tags = ["writing"]
+project = "HG"
+kind = "focus"            # or "break"
+child = false             # true: start inside the running master, if there is one
+quick_key = "d"           # one key that starts it in the TUI (not one the TUI already uses)
 ```
 
 `theme = "hourglass"` is the built-in dark palette. `theme = "terminal"` uses your terminal's
@@ -143,7 +175,7 @@ All in the Obsidian vault at `project/vault/`:
 ## Status
 
 Version 0.1.0. The CLI and TUI are working on SQLite, with break timers, configurable lengths and
-project codes, parallel timers and an opt-in pomodoro mode. Next up (cycle 2): templates, an
+project codes, parallel timers, templates and an opt-in pomodoro mode. Next up (cycle 2): an
 activity heatmap and a Postgres backend. The plan is in `project/vault/wiki/cycle-2-plan.md`.
 
 ## License

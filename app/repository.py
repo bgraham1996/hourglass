@@ -18,10 +18,12 @@ Conventions (see project/vault/wiki/db-layer.md):
 from __future__ import annotations
 
 import datetime as dt
+import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from app.templates import Template
 from libs.db import Database, Row
 from timer import Segment, Timer, TimerKind, TimerState, normalise_project, utcnow
 
@@ -275,4 +277,75 @@ class TimerRepository:
             parent_id=_uuid(row["parent_id"]),
             paused_by=_uuid(row["paused_by"]),
             clock=self.clock,
+        )
+
+
+# --------------------------------------------------------------------------- #
+# templates
+# --------------------------------------------------------------------------- #
+
+class TemplateRepository:
+    """Templates stored in the database (config-file defaults never come through here)."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    def list(self) -> list[Template]:
+        return [self._hydrate(r) for r in self.db.query("SELECT * FROM templates ORDER BY key")]
+
+    def get(self, key: str) -> Template | None:
+        rows = self.db.query("SELECT * FROM templates WHERE key = :key", {"key": key})
+        return self._hydrate(rows[0]) if rows else None
+
+    def save(self, template: Template) -> None:
+        """Insert or replace a template (its project code is created on first use)."""
+        with self.db.transaction():
+            if template.project is not None:
+                self.db.execute(
+                    "INSERT INTO projects (code) VALUES (:code) ON CONFLICT (code) DO NOTHING",
+                    {"code": template.project},
+                )
+            self.db.execute(
+                """
+                INSERT INTO templates (key, name, planned_seconds, tags, project_code, kind,
+                                       child, quick_key)
+                VALUES (:key, :name, :planned_seconds, :tags, :project, :kind, :child, :quick_key)
+                ON CONFLICT (key) DO UPDATE SET
+                  name = excluded.name,
+                  planned_seconds = excluded.planned_seconds,
+                  tags = excluded.tags,
+                  project_code = excluded.project_code,
+                  kind = excluded.kind,
+                  child = excluded.child,
+                  quick_key = excluded.quick_key
+                """,
+                {
+                    "key": template.key,
+                    "name": template.name,
+                    "planned_seconds": None if template.minutes is None
+                    else round(template.minutes * 60),
+                    "tags": json.dumps(list(template.tags)),
+                    "project": template.project,
+                    "kind": template.kind,
+                    "child": int(template.child),
+                    "quick_key": template.quick_key,
+                },
+            )
+
+    def delete(self, key: str) -> bool:
+        return self.db.execute("DELETE FROM templates WHERE key = :key", {"key": key}) > 0
+
+    @staticmethod
+    def _hydrate(row: Row) -> Template:
+        seconds = row["planned_seconds"]
+        return Template(
+            key=row["key"],
+            name=row["name"],
+            minutes=None if seconds is None else seconds / 60,
+            tags=tuple(json.loads(row["tags"])),
+            project=row["project_code"],
+            kind=row["kind"],
+            child=bool(row["child"]),
+            quick_key=row["quick_key"],
+            source="db",
         )

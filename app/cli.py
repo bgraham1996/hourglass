@@ -2,6 +2,8 @@
 
     hourglass start "write report" -m 50 -t work -t writing -P HG
     hourglass start "review PR" --sub          # inside the newest running timer (or --in REF)
+    hourglass start -T deep                    # from a template (other options override it)
+    hourglass templates [add | edit | save | rm | export]
     hourglass break [--short | --long] [-m MINUTES]
     hourglass status                           # every active timer, children indented
     hourglass pause | resume | stop [--id PREFIX | --name NAME]   # default: the newest one
@@ -107,9 +109,72 @@ def cmd_start(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     if args.parent is not None or args.sub:
         parent = svc.resolve_parent(args.parent).id
     kwargs = {"tags": args.tag, "project": args.project, "parent": parent}
-    if args.minutes is not None:  # not given: the configured focus length
+    if args.minutes is not None:  # not given: the template's, or the configured focus length
         kwargs["minutes"] = args.minutes
-    return _start_reporting(svc, out, lambda: svc.start(args.name, **kwargs))
+    if args.template:
+        return _start_reporting(svc, out, lambda: svc.start_template(
+            args.template, name=args.name, **kwargs))
+    return _start_reporting(svc, out, lambda: svc.start(args.name or "focus", **kwargs))
+
+
+def template_line(t, overrides: bool = False) -> str:
+    """`deep      deep work  90:00  @HG  #writing  [child] [key d]  (config)`"""
+    parts = [t.name, "open-ended" if t.minutes is None
+             else fmt_duration(dt.timedelta(minutes=t.minutes))]
+    if t.is_break:
+        parts.append("break")
+    if t.project:
+        parts.append(f"@{t.project}")
+    if t.tags:
+        parts.append("#" + " #".join(t.tags))
+    if t.child:
+        parts.append("child")
+    if t.quick_key:
+        parts.append(f"key {t.quick_key}")
+    source = "db, overrides config" if overrides else t.source
+    return "  ".join(parts) + f"  ({source})"
+
+
+def cmd_templates(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
+    action = args.templates_action or "list"
+    if action == "list":
+        templates = svc.templates()
+        if not templates:
+            print("no templates yet — add one with `hourglass templates add KEY`", file=out)
+            return 0
+        defaults = {t.key for t in svc.settings.templates}
+        width = max(len(t.key) for t in templates)
+        for t in templates:
+            line = template_line(t, overrides=t.source == "db" and t.key in defaults)
+            print(f"{t.key:<{width}}  {line}", file=out)
+        return 0
+    if action == "export":
+        from app.templates import to_toml
+
+        keys = args.keys or [t.key for t in svc.templates()]
+        print("\n\n".join(to_toml(svc.template(k)) for k in keys), file=out)
+        return 0
+    if action == "rm":
+        removed = svc.delete_template(args.key)
+        print(f"removed  {removed.key}", file=out)
+        return 0
+    if action == "save":
+        t = svc.template_from_timer(args.key, args.id, quick_key=args.quick_key)
+    elif action == "add":
+        t = svc.save_template(args.key, name=args.name, minutes=args.minutes, tags=args.tag,
+                              project=args.project, kind="break" if args.is_break else "focus",
+                              child=args.child, quick_key=args.quick_key)
+    else:  # edit: only the options given change
+        changes = {k: v for k, v in {
+            "name": args.name, "minutes": args.minutes, "project": args.project,
+            "quick_key": args.quick_key, "child": args.child,
+            "kind": None if args.kind is None else args.kind,
+        }.items() if v is not None}
+        if args.tag or args.no_tags:
+            changes["tags"] = [] if args.no_tags else args.tag
+        t = svc.edit_template(args.key, **changes)
+    print(f"saved    {t.key}  {template_line(t)}", file=out)
+    return 0
 
 
 def cmd_break(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
@@ -289,7 +354,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", metavar="<command>")
 
     p = sub.add_parser("start", help="start a focus timer (ends an active break; others keep running)")
-    p.add_argument("name", nargs="?", default="focus", help="what you're working on")
+    p.add_argument("name", nargs="?", default=None,
+                   help="what you're working on (default: the template's name, or 'focus')")
+    p.add_argument("-T", "--template", metavar="KEY",
+                   help="start from a template (see `hourglass templates`); other options override it")
     p.add_argument("-m", "--minutes", type=float, default=None,
                    help="planned length (default: focus_minutes from config; unset means "
                         "open-ended, or 25 in pomodoro mode; "
@@ -347,6 +415,58 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("tags", help="list known tags").set_defaults(func=cmd_tags)
     sub.add_parser("projects", help="list project codes with their timers and total time"
                    ).set_defaults(func=cmd_projects)
+
+    p = sub.add_parser("templates", help="list, add, edit, save, remove or export timer templates",
+                       description="Templates are presets for `start -T KEY`. They're stored in the "
+                                   "database; [templates.<key>] tables in the config file add "
+                                   "read-only defaults (a database template with the same key "
+                                   "overrides one).")
+    p.set_defaults(func=cmd_templates, templates_action=None)
+    tsub = p.add_subparsers(dest="templates_action", metavar="<action>")
+    tsub.add_parser("list", help="list templates (the default)")
+
+    def template_options(tp: argparse.ArgumentParser, *, editing: bool) -> None:
+        tp.add_argument("-m", "--minutes", type=float,
+                        help="planned length (0 = open-ended)" + ("" if editing else
+                                                                  "; default: open-ended"))
+        tp.add_argument("-t", "--tag", action="append", default=[],
+                        help="tag (repeatable)" + ("; replaces the tags" if editing else ""))
+        tp.add_argument("-P", "--project", metavar="CODE",
+                        help="project code" + (" ('' clears it)" if editing else ""))
+        tp.add_argument("--quick-key", metavar="K",
+                        help="one key that starts it in the TUI" + (" ('' clears it)" if editing else ""))
+
+    tp = tsub.add_parser("add", help="add a template (or replace one with the same key)")
+    tp.add_argument("key", help="short name used with `start -T` (letters, digits, - and _)")
+    tp.add_argument("name", nargs="?", help="the timer name (default: the key)")
+    template_options(tp, editing=False)
+    tp.add_argument("--break", dest="is_break", action="store_true", help="a break template")
+    tp.add_argument("--child", action="store_true",
+                    help="start inside the running master, when there is one")
+
+    tp = tsub.add_parser("edit", help="change some fields of a template (a config default "
+                                      "gets a database override)")
+    tp.add_argument("key")
+    tp.add_argument("--name")
+    template_options(tp, editing=True)
+    tp.add_argument("--no-tags", action="store_true", help="remove all tags")
+    kind = tp.add_mutually_exclusive_group()
+    kind.add_argument("--break", dest="kind", action="store_const", const="break")
+    kind.add_argument("--focus", dest="kind", action="store_const", const="focus")
+    tp.add_argument("--child", action=argparse.BooleanOptionalAction, default=None,
+                    help="start inside the running master (--no-child: top-level)")
+
+    tp = tsub.add_parser("save", help="save a timer's settings as a template")
+    tp.add_argument("key")
+    tp.add_argument("--id", help="which active timer, by id prefix (default: the newest; "
+                                 "with none active, the last timer today)")
+    tp.add_argument("--quick-key", metavar="K", help="one key that starts it in the TUI")
+
+    tp = tsub.add_parser("rm", help="delete a database template")
+    tp.add_argument("key")
+
+    tp = tsub.add_parser("export", help="print templates as [templates.*] TOML for the config file")
+    tp.add_argument("keys", nargs="*", metavar="KEY", help="which ones (default: all)")
     sub.add_parser("config", help="show effective settings and the config file path").set_defaults(
         func=cmd_config, needs_db=False)
     p = sub.add_parser("tui", help="open the live timer view")

@@ -27,11 +27,14 @@ from textual.screen import ModalScreen
 from dataclasses import replace
 
 from textual.theme import BUILTIN_THEMES, Theme
-from textual.widgets import Button, Digits, Footer, Input, Label, ProgressBar, Static
+from textual.widgets import (Button, Checkbox, Digits, Footer, Input, Label, OptionList,
+                             ProgressBar, Static)
+from textual.widgets.option_list import Option
 
 from app.cli import fmt_duration, log_line
 from app.service import (DEFAULT_MINUTES, LONG_BREAK_EVERY, TimerError, TimerService,
                          pomodoros_since_long_break, tracked_time, tree_order)
+from app.templates import Template, TemplateError, make_template
 from libs.ux import desktop_notify
 from timer import Timer, TimerKind, TimerState, normalise_project
 
@@ -333,6 +336,181 @@ class NewTimerScreen(ModalScreen[NewTimer | None]):
 
 
 # --------------------------------------------------------------------------- #
+# templates: the picker and the add/edit dialog
+# --------------------------------------------------------------------------- #
+
+PickerResult = tuple[str, str | None]  # (action, template key): start | add | edit | delete
+
+
+class TemplatePicker(ModalScreen[PickerResult | None]):
+    """Pick a template: enter starts it; a adds, e edits, d deletes (database ones)."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "close"),
+        Binding("a", "pick('add')", "add"),
+        Binding("e", "pick('edit')", "edit"),
+        Binding("d", "pick('delete')", "delete"),
+    ]
+
+    def __init__(self, templates: list[Template], overrides: set[str]) -> None:
+        super().__init__()
+        self.templates = templates
+        self.overrides = overrides  # keys whose database template overrides a config default
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="picker") as box:
+            box.border_title = "templates"
+            box.border_subtitle = (f"{key('enter')} [dim]start[/dim]  {key('a')} [dim]add[/dim]  "
+                                   f"{key('e')} [dim]edit[/dim]  {key('d')} [dim]delete[/dim]  "
+                                   f"{key('esc')} [dim]close[/dim]")
+            if self.templates:
+                yield OptionList(*(Option(self._row(t), id=t.key) for t in self.templates),
+                                 id="template-list")
+            else:
+                yield Static("[dim]no templates yet — press[/dim] " + key("a") + " [dim]to add one[/dim]",
+                             id="no-templates")
+
+    def _row(self, t: Template) -> str:
+        length = "open" if t.minutes is None else fmt_duration(dt.timedelta(minutes=t.minutes))
+        bits = [f"[b]{escape(t.key)}[/b]", escape(t.name), f"[dim]{length}[/dim]"]
+        if t.is_break:
+            bits.append("[$success]break[/]")
+        if t.project:
+            bits.append(f"[$primary]{escape('@' + t.project)}[/]")
+        if t.tags:
+            bits.append(f"[$secondary]{escape('#' + ' #'.join(t.tags))}[/]")
+        if t.child:
+            bits.append("[dim]child[/dim]")
+        if t.quick_key:
+            bits.append(f"[dim]key[/dim] {key(escape(t.quick_key))}")
+        source = "db·overrides" if t.key in self.overrides else t.source
+        bits.append(f"[dim]({source})[/dim]")
+        return "  ".join(bits)
+
+    def _highlighted(self) -> str | None:
+        if not self.templates:
+            return None
+        options = self.query_one("#template-list", OptionList)
+        if options.highlighted is None:
+            return None
+        return options.get_option_at_index(options.highlighted).id
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(("start", event.option.id))
+
+    def action_pick(self, action: str) -> None:
+        chosen = self._highlighted()
+        if action != "add" and chosen is None:
+            return
+        self.dismiss((action, chosen))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class Tick(Checkbox):
+    """A checkbox that's visibly empty when off: Textual's draws a dim "X" either way,
+    which reads as ticked (and can't be hidden with the terminal theme's ANSI colours)."""
+
+    BUTTON_INNER = " "
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.BUTTON_INNER = "x" if self.value else " "  # the watcher doesn't run for the initial value
+
+    def watch_value(self) -> None:
+        self.BUTTON_INNER = "x" if self.value else " "
+        super().watch_value()
+
+
+class TemplateDialog(ModalScreen[dict | None]):
+    """Add or edit a template; returns `make_template` fields (with `key`).
+
+    With `template`, its fields prefill the form. With `editing`, the key can't change.
+    """
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
+
+    def __init__(self, template: Template | None = None, *, editing: bool = False,
+                 title: str = "new template") -> None:
+        super().__init__()
+        self.template = template
+        self.editing = editing
+        self.title_text = title
+
+    def compose(self) -> ComposeResult:
+        t = self.template
+        minutes = "" if t is None or t.minutes is None else f"{t.minutes:g}"
+        with Vertical(id="dialog") as dialog:
+            dialog.border_title = self.title_text
+            dialog.border_subtitle = f"{key('enter')} [dim]save[/dim]  {key('esc')} [dim]cancel[/dim]"
+            yield Label("key [dim](for `start -T`)[/dim]", classes="field")
+            yield Input(value=t.key if t and self.editing else "", placeholder="e.g. deep",
+                        id="key", compact=True, disabled=self.editing)
+            yield Label("name", classes="field")
+            yield Input(value=t.name if t else "", placeholder="defaults to the key", id="name",
+                        compact=True)
+            yield Label("minutes [dim](blank or 0 = open-ended)[/dim]", classes="field")
+            yield Input(value=minutes, placeholder="open-ended", type="number", id="minutes",
+                        compact=True)
+            yield Label("project", classes="field")
+            yield Input(value=(t.project or "") if t else "", placeholder="e.g. HG", id="project",
+                        compact=True)
+            yield Label("tags [dim](comma separated)[/dim]", classes="field")
+            yield Input(value=", ".join(t.tags) if t else "", placeholder="deep, writing",
+                        id="tags", compact=True)
+            yield Label("quick key [dim](one key that starts it here)[/dim]", classes="field")
+            yield Input(value=(t.quick_key or "") if t else "", placeholder="optional", id="quick",
+                        max_length=1, compact=True)
+            with Horizontal(id="flags"):
+                yield Tick("break", value=bool(t and t.is_break), id="is-break", compact=True)
+                yield Tick("child timer", value=bool(t and t.child), id="child", compact=True)
+            with Horizontal(id="buttons"):
+                yield Button("save", variant="primary", id="save", compact=True)
+                yield Button("cancel", id="cancel", compact=True)
+
+    def on_mount(self) -> None:
+        self.query_one("#name" if self.editing else "#key", Input).focus()
+
+    def on_input_submitted(self, _event: Input.Submitted) -> None:
+        self._submit()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "save":
+            self._submit()
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def _submit(self) -> None:
+        value = lambda wid: self.query_one(f"#{wid}", Input).value.strip()  # noqa: E731
+        raw_minutes = value("minutes")
+        try:
+            minutes = float(raw_minutes) if raw_minutes else None
+        except ValueError:
+            self.notify("minutes must be a number", severity="error")
+            return
+        fields = {
+            "key": value("key") if not self.editing else self.template.key,
+            "name": value("name") or None,
+            "minutes": minutes,
+            "project": value("project") or None,
+            "tags": [t.strip() for t in value("tags").split(",") if t.strip()],
+            "quick_key": value("quick") or None,
+            "kind": "break" if self.query_one("#is-break", Checkbox).value else "focus",
+            "child": self.query_one("#child", Checkbox).value,
+        }
+        try:
+            make_template(**fields)  # the same checks the service runs; keep the form open on error
+        except TemplateError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        self.dismiss(fields)
+
+
+# --------------------------------------------------------------------------- #
 # main app
 # --------------------------------------------------------------------------- #
 
@@ -407,6 +585,24 @@ class HourglassApp(App[None]):
     #dialog Input:focus { background: $hg-input-focus; border-left: outer $primary; }
     #buttons { height: auto; margin-top: 1; align-horizontal: right; }
     #buttons Button { margin-left: 2; min-width: 10; }
+    #flags { height: auto; margin-top: 1; }
+    #flags Checkbox { margin-right: 3; background: $background; border: none; }
+    #flags Checkbox > .toggle--button { color: $primary; background: $hg-input; text-style: bold; }
+    #flags Checkbox:focus > .toggle--label { color: $primary; }
+
+    TemplatePicker, TemplateDialog { align: center middle; background: $hg-scrim; }
+    #picker {
+        width: 90; max-width: 100%; height: auto; max-height: 80%; padding: 1 1;
+        border: round $primary; background: $background;
+        border-title-color: $primary; border-title-style: bold;
+        border-subtitle-color: $text-muted;
+    }
+    #template-list { height: auto; max-height: 20; border: none; background: $background; }
+    #template-list > .option-list--option-highlighted {
+        background: $hg-input-focus; color: $foreground; text-style: none;
+    }
+    #template-list:focus > .option-list--option-highlighted { background: $hg-line; }
+    #no-templates { padding: 1 1; }
     """
 
     BINDINGS = [
@@ -422,6 +618,8 @@ class HourglassApp(App[None]):
         Binding("c", "new_child", "child"),
         Binding("b", "take_break", "break"),
         Binding("l", "toggle_today", "today"),
+        Binding("t", "templates", "templates"),
+        Binding("T", "save_template", "save as template", show=False),
         Binding("q", "quit", "quit"),
     ]
 
@@ -435,6 +633,7 @@ class HourglassApp(App[None]):
         self.timer: Timer | None = None      # the selected timer: what the big view shows
         self.active: list[Timer] = []        # every active timer, masters before children
         self.selected: UUID | None = None    # kept across re-reads, so the cursor doesn't jump
+        self.templates: list[Template] = []  # for the picker and quick keys
         self.today: list[Timer] = []
         self._alerted: set[UUID] = set()
 
@@ -501,6 +700,10 @@ class HourglassApp(App[None]):
             self.notify(str(exc), severity="error")
         self._select(self.selected)
         self.today = self.service.today()
+        try:
+            self.templates = self.service.templates()
+        except TimerError:
+            self.templates = []
         self.refresh_view()
 
     def _select(self, timer_id: UUID | None) -> None:
@@ -655,6 +858,65 @@ class HourglassApp(App[None]):
             length = "untimed" if timer.planned_duration is None else fmt_duration(timer.planned_duration)
             self.notify(f"{escape(timer.name).capitalize()} — {length}")
             self._after_action(timer)
+
+    # ------------------------------------------------------- templates
+
+    def action_templates(self) -> None:
+        defaults = {t.key for t in self.service.settings.templates}
+        overrides = {t.key for t in self.templates if t.source == "db" and t.key in defaults}
+        self.push_screen(TemplatePicker(self.templates, overrides), self._picked)
+
+    def _picked(self, result: PickerResult | None) -> None:
+        if result is None:
+            return
+        action, chosen = result
+        if action == "start":
+            self._start_template(chosen)
+        elif action == "add":
+            self.push_screen(TemplateDialog(), self._save_template)
+        elif action == "edit":
+            template = next(t for t in self.templates if t.key == chosen)
+            self.push_screen(TemplateDialog(template, editing=True, title=f"edit {chosen}"),
+                             self._save_template)
+        elif action == "delete":
+            if self._run(self.service.delete_template, chosen) is not None:
+                self.notify(f"Deleted template '{escape(chosen)}'")
+                self.sync()
+                self.action_templates()
+
+    def _save_template(self, fields: dict | None) -> None:
+        if fields is None:
+            return
+        if (saved := self._run(lambda: self.service.save_template(**fields))) is not None:
+            self.notify(f"Saved template '{escape(saved.key)}'")
+            self.sync()
+            self.action_templates()
+
+    def action_save_template(self) -> None:
+        """Save the selected timer as a new template (the dialog asks for its key)."""
+        t = self.timer
+        if t is None:
+            self.notify("no timer selected to save as a template", severity="warning")
+            return
+        minutes = None if t.planned_duration is None else t.planned_duration.total_seconds() / 60
+        draft = Template(key="new", name=t.name, minutes=minutes, tags=tuple(t.tags),
+                         project=t.project, kind="break" if t.kind.is_break else "focus",
+                         child=t.parent_id is not None)
+        self.push_screen(TemplateDialog(draft, title="save as template"), self._save_template)
+
+    def _start_template(self, template_key: str) -> None:
+        if (timer := self._run(self.service.start_template, template_key)) is not None:
+            self.notify(f"Started '{escape(timer.name)}' from template '{escape(template_key)}'")
+            self._after_action(timer)
+
+    def on_key(self, event) -> None:
+        """A template's quick key starts it, on the main screen only."""
+        if self.screen is not self.screen_stack[0] or not event.character:
+            return
+        match = next((t for t in self.templates if t.quick_key == event.character), None)
+        if match is not None:
+            event.stop()
+            self._start_template(match.key)
 
     def action_toggle_today(self) -> None:
         self._today.display = not self._today.display
