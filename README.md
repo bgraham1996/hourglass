@@ -72,19 +72,20 @@ without separate `stop`s.
 **TUI keys:** `j`/`k` select a timer · `space`/`p` pause/resume · `s` stop · `S` stop all ·
 `n` new timer · `c` new child timer inside the selected one · `b` break · `t` templates (enter
 starts; `a`/`e`/`d` add, edit, delete) · `T` save the selected timer as a template · a template's
-quick key starts it · `a` activity heatmap (`h`/`l` week, `j`/`k` day, `esc` back) · `l` show/hide
-today's log (not in the footer) · `q` quit. With several timers active, a timers panel lists them and the keys act on the selected
+quick key starts it · `a` show/hide the activity heatmap · `l` show/hide today's log (`a` and `l`
+are not in the footer) · `q` quit. With several timers active, a timers panel lists them and the keys act on the selected
 one. Quitting leaves timers running. When the planned time is up, the terminal bell
 rings and a desktop notification appears (macOS via `osascript`: if nothing shows, allow
 notifications for *Script Editor* in System Settings → Notifications).
 
 ### Activity
 
-`hourglass activity` (or `a` in the TUI) draws a GitHub-style grid with one cell per day for the
+`hourglass activity` draws a GitHub-style grid with one cell per day for the
 last year (as many weeks as fit), shaded by tracked focus time: none, under 1h, under 3h, under 5h,
 5h+ (change the steps with `[activity] thresholds`). Below it come the total, active days, the
 average per active day, your current and longest streak, and the best day. `-P CODE` / `-t TAG`
-narrow it to one project or tag. In the TUI, a cursor picks a day and shows its time per project.
+narrow it to one project or tag. The TUI shows the same heatmap as a panel on its main screen
+(about the last 8 months, to fit the column), with the totals and streaks under it; `a` hides it.
 Children count as part of their master and overlapping timers count once, as everywhere else.
 
 ### Templates

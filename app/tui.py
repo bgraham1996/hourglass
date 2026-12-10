@@ -39,7 +39,6 @@ from app.activity import (
     heatmap_lines,
     legend,
     summarise,
-    weeks_that_fit,
 )
 from app.cli import fmt_duration, log_line
 from app.service import (
@@ -530,100 +529,30 @@ class TemplateDialog(ModalScreen[dict | None]):
 
 
 # --------------------------------------------------------------------------- #
-# activity heatmap
+# activity heatmap (a panel on the main screen)
 # --------------------------------------------------------------------------- #
 
-class ActivityScreen(ModalScreen[None]):
-    """A GitHub-style heatmap of tracked time with a day cursor (see app/activity.py).
+def activity_weeks(width: int) -> int:
+    """Weeks of heatmap that fit a panel `width` characters wide inside (labels + cells, with
+    room for the newest month's name)."""
+    return max(4, min(52, (width - LABEL_WIDTH - 2) // CELL_WIDTH))
 
-    Modal (but full-size and opaque) so the main screen's keys — `s` stop, `space`
-    pause, … — can't act on timers you can't see from here.
-    """
 
-    BINDINGS = [
-        Binding("h", "move(-7)", "week", key_display="h/l"),
-        Binding("left", "move(-7)", "week", show=False),
-        Binding("l", "move(7)", "week", show=False),
-        Binding("right", "move(7)", "week", show=False),
-        Binding("k", "move(-1)", "day", key_display="j/k"),
-        Binding("up", "move(-1)", "day", show=False),
-        Binding("j", "move(1)", "day", show=False),
-        Binding("down", "move(1)", "day", show=False),
-        Binding("escape", "close", "back"),
-        Binding("a", "close", "back", show=False),
-        Binding("q", "close", "back", show=False),
-    ]
-
-    def __init__(self, service: TimerService) -> None:
-        super().__init__()
-        self.service = service
-        self.totals: dict[dt.date, dt.timedelta] = {}
-        self.first = self.end = self.cursor = dt.date.today()
-        self.weeks = 52
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="activity-main"):
-            with Vertical(id="activity-panel", classes="panel") as panel:
-                panel.border_title = "activity"
-                yield Static("", id="heatmap")
-                yield Static("", id="legend")
-            day = Static("", id="day", classes="panel")
-            day.border_title = "day"
-            yield day
-            summary = Static("", id="summary", classes="panel")
-            summary.border_title = "summary"
-            yield summary
-        yield Footer()
-
-    @property
-    def palette(self):
-        """Sand shades for the hourglass theme; dim/size shading for the ANSI terminal theme."""
-        return SAND if self.app.theme == THEME.name else ansi_palette("$primary")
-
-    def on_mount(self) -> None:
-        self.weeks = weeks_that_fit(self.app.size.width - 6)
-        # The column is as wide as the grid: label + cells, plus the panel's border and padding.
-        width = LABEL_WIDTH + CELL_WIDTH * self.weeks - 1 + 4
-        self.query_one("#activity-main").styles.width = max(width, 60)
-        self.totals, self.first, self.end = self.service.activity(self.weeks)
-        self.cursor = self.end
-        self.query_one("#activity-panel").border_subtitle = (
-            f"{self.first:%d %b %Y} → {self.end:%d %b %Y}")
-        s = summarise(self.totals, self.first, self.end)
-        days = lambda n: f"{n} day" + ("" if n == 1 else "s")  # noqa: E731
-        lines = [f"[b $primary]{fmt_hours(s.total)}[/] [dim]tracked in {self.weeks} weeks · "
-                 f"{days(s.active_days).replace('day', 'active day')}[/dim]"]
-        if s.active_days:
-            lines.append(f"[dim]average[/dim] {fmt_hours(s.average)}{SEP}"
-                         f"[dim]streak[/dim] {days(s.current_streak)}{SEP}"
-                         f"[dim]longest[/dim] {days(s.longest_streak)}{SEP}"
-                         f"[dim]best[/dim] {s.best_day:%d %b} ({fmt_hours(s.best_total)})")
-        self.query_one("#summary", Static).update("\n".join(lines))
-        self.query_one("#legend", Static).update(legend(self.palette, self.service.settings.thresholds))
-        self._draw()
-
-    def _draw(self) -> None:
-        lines = heatmap_lines(self.totals, self.end, self.weeks, self.service.settings.thresholds,
-                              palette=self.palette, cursor=self.cursor,
-                              cursor_style="b reverse $primary")
-        self.query_one("#heatmap", Static).update("\n".join(lines))
-        total = self.totals.get(self.cursor, dt.timedelta())
-        text = f"[b]{self.cursor:%a %d %b %Y}[/b]{SEP}"
-        if not total:
-            text += "[dim]nothing tracked[/dim]"
-        else:
-            text += f"[b $primary]{fmt_hours(total)}[/]"
-            for project, spent in self.service.day_by_project(self.cursor):
-                label = escape("@" + project) if project else "[dim]no project[/dim]"
-                text += f"{SEP}{label} {fmt_hours(spent)}"
-        self.query_one("#day", Static).update(text)
-
-    def action_move(self, days: int) -> None:
-        self.cursor = min(self.end, max(self.first, self.cursor + dt.timedelta(days=days)))
-        self._draw()
-
-    def action_close(self) -> None:
-        self.dismiss()
+def activity_text(totals: dict[dt.date, dt.timedelta], first: dt.date, end: dt.date, weeks: int,
+                  thresholds: tuple[float, ...], palette) -> str:
+    """The activity panel: the grid, its legend, and two summary lines (see app/activity.py)."""
+    lines = heatmap_lines(totals, end, weeks, thresholds, palette=palette)
+    lines += ["", legend(palette, thresholds)]
+    s = summarise(totals, first, end)
+    days = lambda n, word="day": f"{n} {word}" + ("" if n == 1 else "s")  # noqa: E731
+    lines.append(f"[b $primary]{fmt_hours(s.total)}[/] [dim]in {weeks} weeks[/dim]{SEP}"
+                 f"{days(s.active_days, 'active day')}"
+                 + (f"{SEP}[dim]average[/dim] {fmt_hours(s.average)}" if s.active_days else ""))
+    if s.active_days:
+        lines.append(f"[dim]streak[/dim] {days(s.current_streak)}{SEP}"
+                     f"[dim]longest[/dim] {days(s.longest_streak)}{SEP}"
+                     f"[dim]best[/dim] {s.best_day:%d %b} ({fmt_hours(s.best_total)})")
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- #
@@ -728,9 +657,7 @@ class HourglassApp(App[None]):
     #template-list:focus > .option-list--option-highlighted { background: $hg-line; }
     #no-templates { padding: 1 1; }
 
-    ActivityScreen { align: center top; background: $background; }
-    #activity-main { max-width: 100%; height: auto; margin-top: 1; }
-    #legend { margin-top: 1; }
+    #activity { text-wrap: nowrap; text-overflow: clip; }
     """
 
     BINDINGS = [
@@ -747,7 +674,7 @@ class HourglassApp(App[None]):
         Binding("b", "take_break", "break"),
         Binding("l", "toggle_today", "today", show=False),  # kept out of the footer for width
         Binding("t", "templates", "templates"),
-        Binding("a", "activity", "activity"),
+        Binding("a", "toggle_activity", "activity", show=False),  # like `l`: shows/hides a panel
         Binding("T", "save_template", "save as template", show=False),
         Binding("q", "quit", "quit"),
     ]
@@ -788,6 +715,9 @@ class HourglassApp(App[None]):
             today = Static("", id="today", classes="panel")
             today.border_title = "today"
             yield today
+            activity = Static("", id="activity", classes="panel")
+            activity.border_title = "activity"
+            yield activity
         yield Footer()
 
     def on_mount(self) -> None:
@@ -805,6 +735,7 @@ class HourglassApp(App[None]):
         self._cycle.display = self.service.settings.pomodoro  # the cycle only means something there
         self._progress = self.query_one("#progress", ProgressBar)
         self._today = self.query_one("#today", Static)
+        self._activity = self.query_one("#activity", Static)
         self._timer_list = self.query_one("#timers", Static)
         self.sync()
         self.set_interval(TICK_SECONDS, self.refresh_view)
@@ -833,6 +764,7 @@ class HourglassApp(App[None]):
             self.templates = self.service.templates()
         except TimerError:
             self.templates = []
+        self._refresh_activity()
         self.refresh_view()
 
     def _select(self, timer_id: UUID | None) -> None:
@@ -986,8 +918,30 @@ class HourglassApp(App[None]):
             self.notify(f"{escape(timer.name).capitalize()} — {length}")
             self._after_action(timer)
 
-    def action_activity(self) -> None:
-        self.push_screen(ActivityScreen(self.service))
+    def action_toggle_activity(self) -> None:
+        self._activity.display = not self._activity.display
+        if self._activity.display:
+            self._refresh_activity()
+
+    @property
+    def heat_palette(self):
+        """Sand shades for the hourglass theme; dim/size shading for the ANSI terminal theme."""
+        return SAND if self.theme == THEME.name else ansi_palette("$primary")
+
+    def _refresh_activity(self) -> None:
+        """Re-read and redraw the heatmap panel (on each sync: it changes slowly, and the
+        query is one SELECT over the visible weeks)."""
+        if not self._activity.display:
+            return
+        inner = (self._main.size.width or 76) - 4  # the panel's border and padding
+        weeks = activity_weeks(inner)
+        try:
+            totals, first, end = self.service.activity(weeks)
+        except TimerError:
+            return
+        self._activity.border_subtitle = f"{first:%d %b} → {end:%d %b %Y}"
+        self._activity.update(activity_text(totals, first, end, weeks,
+                                            self.service.settings.thresholds, self.heat_palette))
 
     # ------------------------------------------------------- templates
 

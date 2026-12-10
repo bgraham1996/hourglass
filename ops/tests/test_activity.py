@@ -32,7 +32,7 @@ from app.config import ConfigError, Settings, parse_settings
 from app.db import open_database
 from app.repository import SegmentRow, TimerRepository
 from app.service import TimerService
-from app.tui import ActivityScreen, HourglassApp
+from app.tui import HourglassApp, activity_text, activity_weeks
 from timer import Segment, Timer, TimerKind, TimerState
 
 H = dt.timedelta(hours=1)
@@ -274,29 +274,48 @@ def test_cli_activity(tmp_path, tz):
 
 # ---------------------------------------------------------------- TUI
 
-def test_tui_activity_screen(svc):
+def test_activity_weeks_fit_the_panel():
+    assert activity_weeks(72) == 33          # the main column: 76 minus border and padding
+    assert activity_weeks(400) == 52 and activity_weeks(10) == 4
+
+
+def test_activity_text_helper():
+    end = dt.date(2026, 12, 10)
+    totals = {end - dt.timedelta(days=1): 2 * H, end - dt.timedelta(days=2): 6 * H}
+    text = plain(activity_text(totals, dt.date(2026, 11, 16), end, 4, (1, 3, 5), PLAIN))
+    lines = text.splitlines()
+    assert len(lines) == 8 + 2 + 2                 # months + 7 days, gap + legend, 2 summary lines
+    assert lines[8] == "" and lines[9].startswith("less · ░ ▒ ▓ █ more")
+    assert lines[10].startswith("8h 00m in 4 weeks") and "2 active days" in lines[10]
+    assert lines[11].startswith("streak 2 days") and "best 08 Dec (6h 00m)" in lines[11]
+    empty = plain(activity_text({}, dt.date(2026, 11, 16), end, 4, (1, 3, 5), PLAIN))
+    assert empty.splitlines()[-1].startswith("0m in 4 weeks")
+
+
+def test_tui_activity_panel_on_the_main_screen(svc):
     repo = svc.repo
-    done(repo, utc(2026, 12, 8, 9), 2, name="a", project="HG")
+    done(repo, utc(2026, 12, 8, 9), 6, name="a", project="HG")
     running = svc.start("still going")
 
     async def scenario(app, pilot):
-        await pilot.press("a")
-        assert isinstance(app.screen, ActivityScreen)
-        assert app.screen.cursor == dt.date(2026, 12, 10)
-        await pilot.press("s", "space")                  # main-screen keys do nothing here
-        assert repo.get(running.id).state is TimerState.RUNNING
-        await pilot.press("k", "k")
-        day = plain(app.screen.query_one("#day", Static).content)
-        assert day.startswith("Tue 08 Dec 2026") and "2h 00m" in day and "@HG 2h 00m" in day
-        await pilot.press("l", "j", "j", "j")            # can't go past today
-        assert app.screen.cursor == dt.date(2026, 12, 10)
-        await pilot.press("escape")
-        assert not isinstance(app.screen, ActivityScreen)
+        panel = app.query_one("#activity", Static)
+        assert panel.display and app.screen is app.screen_stack[0]   # no separate page
+        text = plain(panel.content)
+        assert "Mon" in text and "█" not in text                     # squares, not shade blocks
+        assert "6h 00m in 33 weeks" in text and "1 active day" in text
+        assert panel.border_subtitle.endswith("10 Dec 2026")
+        await pilot.press("a")                                       # hide it…
+        assert not panel.display
+        await pilot.press("a")                                       # …and back
+        assert panel.display
+        await pilot.press("space")                                   # timer keys still work
+        assert repo.get(running.id).state is TimerState.PAUSED
 
     async def runner():
         app = HourglassApp(svc, notifier=None)
-        async with app.run_test(size=(110, 34)) as pilot:
+        async with app.run_test(size=(110, 50)) as pilot:
             await pilot.pause()
+            app.sync()                                               # layout known: real width
             await scenario(app, pilot)
 
     asyncio.run(runner())

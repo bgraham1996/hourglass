@@ -22,6 +22,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-10 — The activity heatmap moved onto the TUI's main screen (an **activity** panel; `a` toggles it)
 - 2026-12-10 — Cycle 3 proposed: [[cycle-3-plan]] and 7 Backlog dev items (awaiting Ben's picks)
 - 2026-12-10 — Status report: [[status-2026-12-10]]
 - 2026-12-10 — [[Postgres - config and existing databases]]: `[database]` settings, an `hourglass` schema, `db migrate`/`db copy`, a `timer_log` view. **Cycle 2 complete** ([[cycle-2-plan]])

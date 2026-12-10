@@ -81,11 +81,11 @@ Dependencies point inward: front-ends → rules → persistence → model. What 
   - Heavy imports are lazy: Textual (`tui`), Rich and the heatmap (`activity`), and psycopg (through
     `libs.db.url`).
   - `fmt_duration` and `log_line` also serve the TUI.
-- **`app/tui.py`**: `HourglassApp` plus modal screens: `NewTimerScreen`, `TemplatePicker`,
-  `TemplateDialog` and `ActivityScreen`. It holds a *selection* (a timer id) that survives
-  re-reads, and the keys act on that timer.
+- **`app/tui.py`**: `HourglassApp` plus modal screens: `NewTimerScreen`, `TemplatePicker` and
+  `TemplateDialog`. It holds a *selection* (a timer id) that survives re-reads, and the keys act on
+  that timer.
   - Pure helpers render its panels: `timer_row`/`timers_text`, `today_text`, `cycle_text`,
-    `status_text`.
+    `status_text`, and `activity_text` for the heatmap panel (refreshed on each sync).
   - All screens are modal on purpose. A modal screen cuts the app's bindings out of the key
     chain, so `s` can't stop a timer you can't see.
 - **`app/service.py`**: every rule.
@@ -186,10 +186,10 @@ sequenceDiagram
         A->>A: _maybe_alert(t) for every active timer — once per timer
     end
     loop every 2 s (SYNC_SECONDS)
-        A->>S: active(), current(), today(), templates()
+        A->>S: active(), current(), today(), templates(), activity(weeks)
         Note over A,S: picks up CLI changes; keeps the selection<br/>unless that timer is gone
     end
-    K->>A: j/k move · space/s act on the selection · c child · t picker · a activity
+    K->>A: j/k move · space/s act on the selection · c child · t picker · a/l toggle panels
     A->>S: pause/resume/stop(id) · start(parent=…) · start_template(key)
     A->>A: _after_action(timer): select it, then sync()
 ```

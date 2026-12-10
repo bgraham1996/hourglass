@@ -21,7 +21,7 @@ choose which one the countdown shows and the keys act on.
 ## Look
 
 The view is styled like a terminal dashboard (btop / lazygit): a dark `hourglass` theme
-(`THEME` in `app/tui.py`), stacked **timer**, **timers**, **cycle** and **today** panels with rounded
+(`THEME` in `app/tui.py`), stacked **timer**, **timers**, **cycle**, **today** and **activity** panels with rounded
 borders and their titles set into the border, a top bar (a state-coloured `hourglass` badge, the
 timer's name, the date and clock), and a footer of accent-coloured key hints.
 
@@ -70,7 +70,7 @@ the total tick live; a running row shows `09:30-now`.
 | `s` | Stop the selected timer (a master stops its children too) |
 | `S` | Stop every active timer (not in the footer, to save space) |
 | `c` | New **child** timer inside the selected master (or the selected child's master); the dialog says which. A blank project means the master's. Hidden when nothing can hold a child; warns if the master is paused |
-| `a` | **Activity** heatmap screen (below) |
+| `a` | Show / hide the **activity** heatmap panel (below; not in the footer, to save space) |
 | `l` | Show / hide the Today panel (not in the footer, to save space) |
 | `t` | **Templates** picker: `enter` starts the highlighted template, `a` adds one, `e` edits it (a config default gets a database override), `d` deletes it (database templates only), `esc` closes |
 | `T` | Save the selected timer as a template (a dialog asks for its key; not in the footer) |
@@ -106,15 +106,17 @@ the total tick live; a running row shows `09:30-now`.
 - The today panel indents child timers under their master (`└ review`), and its total counts
   tracked time, so children aren't added on top of their master.
 
-## Activity screen
+## Activity panel
 
-`a` opens a full-screen GitHub-style heatmap: one cell per day for as many weeks as fit (up to
-52), shaded by tracked focus time — none, under 1h, under 3h, under 5h, 5h+ (`[activity]
-thresholds` in the config). The **hourglass** theme uses four shades of its sand colour; the
-**terminal** theme, which only has the 16 ANSI colours, shades with dim and small/large squares.
+The last panel on the main screen is a GitHub-style heatmap: one cell per day, Mon–Sun down the
+side, for as many weeks as fit the column (about 33, roughly 8 months; `hourglass activity` in the
+CLI shows up to a year). Each day is shaded by tracked focus time — none, under 1h, under 3h, under
+5h, 5h+ (`[activity] thresholds` in the config). The **hourglass** theme uses four shades of its sand
+colour; the **terminal** theme, which only has the 16 ANSI colours, shades with dim and small/large
+squares.
 
-A cursor starts on today: `h`/`l` (or `←`/`→`) move a week, `j`/`k` (or `↓`/`↑`) a day. The **day**
-panel shows that day's tracked time and its split by project. The **summary** panel has the total,
-active days, average per active day, current and longest streak, and best day. `esc` (or `a`, `q`)
-goes back. The main screen's keys don't work here, so nothing changes a timer by accident.
+Under the grid: the legend, then the total, active days and average per active day, then the
+current and longest streak and the best day. The panel's corner shows the date range. It refreshes
+with the rest of the view every ~2 s, so today's cell fills in as you work. `a` hides or shows it
+(handy on a short terminal; the screen scrolls if the panels don't all fit).
 

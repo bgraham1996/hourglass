@@ -42,6 +42,14 @@ Fri  ...
   - `a` is now in `RESERVED_KEYS`, and `l today` left the footer to keep it within 100 columns.
 - **Tests:** `ops/tests/test_activity.py` (33) covers midnight and DST splits, children, overlaps and breaks, filters, levels, layout, month labels, streaks, the config, the repository and service, the CLI, and the TUI (including that main-screen keys don't act). The suite is 372. Screenshots were checked in both themes against 5 months of seeded history.
 
+# Change (2026-12-10, later): on the main screen
+Ben asked for the heatmap on the main page rather than on a separate one:
+- `ActivityScreen` is gone. The heatmap is now an **activity** panel under today's log, rendered by `activity_text()` and refreshed in `sync()`.
+- It shows as many weeks as fit the 76-column main column (`activity_weeks()`, about 33).
+- `a` now toggles the panel, like `l` does for today, and is kept out of the footer for width.
+- **Lost:** the day cursor and the per-day project split. `service.day_by_project()` is kept for a possible return.
+- The CLI `hourglass activity` is unchanged.
+
 # Development Plan
 - [ ] **Data:**
   - [ ] Add a repository query `segments_between(start, end)` that returns raw segments with `timer_id`, `parent_id`, `kind` and `project_code` in **one query**. `list_between` makes one query per timer, which is too slow for a year of data.
