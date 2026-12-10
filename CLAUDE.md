@@ -11,7 +11,7 @@ Python 3.13 managed with [`uv`](https://docs.astral.sh/uv/). Run from inside thi
 ```bash
 uv sync             # create/refresh .venv and install deps
 uv run main.py      # ongoing project commands (doctor | add-lib | container | setup)
-uv run hourglass    # the hourglass CLI itself (start | break | pause | resume | stop | status | log | tags | projects | templates | config | tui); also `uv run -m app`
+uv run hourglass    # the hourglass CLI itself (start | break | pause | resume | stop | status | log | tags | projects | templates | activity | config | tui); also `uv run -m app`
 uv run hourglass tui  # the live Textual TUI (app/tui.py)
 uv run pytest       # run tests
 ```

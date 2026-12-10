@@ -13,6 +13,9 @@
     [ui]
     theme = "hourglass"       # or "terminal": follow the terminal's own colours
 
+    [activity]
+    thresholds = [1, 3, 5]    # hours/day where the heatmap steps up a shade
+
     [templates.deep]          # default templates (see app/templates.py); any number
     name = "deep work"
     minutes = 90
@@ -43,6 +46,7 @@ SECTIONS = {
     "mode": ("pomodoro",),
     "timers": ("focus_minutes", "short_break_minutes", "long_break_minutes", "long_break_every"),
     "ui": ("theme",),
+    "activity": ("thresholds",),
 }
 
 
@@ -60,6 +64,9 @@ class Settings:
     theme: str = "hourglass"
     # Free mode (False) is plain time tracking; pomodoro mode adds the focus/break cycle.
     pomodoro: bool = False
+    # Heatmap shades: a day with tracked time below thresholds[0] hours is level 1, below
+    # [1] level 2, below [2] level 3, anything more level 4 (0 = nothing tracked).
+    thresholds: tuple[float, ...] = (1, 3, 5)
     # Default templates from [templates.<key>] tables, sorted by key (read-only here;
     # templates created from hourglass live in the database).
     templates: tuple[Template, ...] = field(default=())
@@ -87,7 +94,9 @@ class Settings:
         return "\n\n".join(blocks)
 
 
-def _fmt(value: float | str | bool) -> str:
+def _fmt(value: float | str | bool | tuple) -> str:
+    if isinstance(value, (tuple, list)):
+        return "[" + ", ".join(_fmt(v) for v in value) + "]"
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
@@ -130,7 +139,7 @@ def parse_settings(data: Mapping, source: str = "config") -> Settings:
                               f"known: {', '.join(sorted(known))}")
         for key, value in table.items():
             _check(source, section, key, value)
-            values[key] = value
+            values[key] = tuple(value) if isinstance(value, list) else value
     values["templates"] = _parse_templates(data.get("templates", {}), source)
     return Settings(**values)
 
@@ -149,7 +158,13 @@ def _parse_templates(table: object, source: str) -> tuple[Template, ...]:
 def _check(source: str, section: str, key: str, value: object) -> None:
     where = f"{source}: {section}.{key}"
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    if key == "pomodoro":
+    if key == "thresholds":
+        numbers = isinstance(value, list) and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)
+        if not (numbers and len(value) == 3 and 0 < value[0] < value[1] < value[2]):
+            raise ConfigError(f"{where} must be 3 increasing numbers of hours > 0, "
+                              f"like [1, 3, 5], got {value!r}")
+    elif key == "pomodoro":
         if not isinstance(value, bool):
             raise ConfigError(f"{where} must be true or false, got {value!r}")
     elif key == "theme":

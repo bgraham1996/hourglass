@@ -11,6 +11,7 @@
     hourglass log [--date YYYY-MM-DD | --days N] [--project CODE]
     hourglass tags
     hourglass projects     # project codes with timer counts and total time
+    hourglass activity [--weeks N] [-P CODE] [-t TAG]   # GitHub-style heatmap of tracked time
     hourglass config       # effective settings (break lengths etc.) and the config file path
     hourglass tui          # live view (Textual)
     hourglass              # no command: the live view too (help if not on a terminal)
@@ -308,6 +309,43 @@ def cmd_projects(svc: TimerService, args: argparse.Namespace, out: TextIO) -> in
     return 0
 
 
+def summary_lines(s, label: str) -> list[str]:
+    """The lines under the heatmap: totals, streaks and the best day."""
+    from app.activity import fmt_hours
+
+    plural = lambda n, w: f"{n} {w}" + ("" if n == 1 else "s")  # noqa: E731
+    lines = [f"{fmt_hours(s.total)} tracked {label} · {plural(s.active_days, 'active day')}"
+             + (f" · {fmt_hours(s.average)} per active day" if s.active_days else "")]
+    if s.active_days:
+        lines.append(f"streak {plural(s.current_streak, 'day')} · "
+                     f"longest {plural(s.longest_streak, 'day')} · "
+                     f"best day {s.best_day:%a %d %b %Y} ({fmt_hours(s.best_total)})")
+    return lines
+
+
+def cmd_activity(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
+    import shutil
+
+    from rich.console import Console
+
+    from app.activity import PLAIN, ansi_palette, heatmap_lines, legend, summarise, weeks_that_fit
+
+    weeks = args.weeks or weeks_that_fit(shutil.get_terminal_size((100, 24)).columns)
+    totals, first, end = svc.activity(weeks, project=args.project, tag=args.tag)
+    thresholds = svc.settings.thresholds
+    console = Console(file=out, highlight=False, soft_wrap=True)
+    # On a terminal: squares shaded with the terminal's own yellow; piped: shade glyphs only.
+    palette = ansi_palette("yellow") if console.is_terminal else PLAIN
+    scope = "".join([f" @{args.project}" if args.project else "", f" #{args.tag}" if args.tag else ""])
+    console.print(f"[b]activity[/b]{scope}  [dim]{first:%d %b %Y} → {end:%d %b %Y}[/dim]")
+    for line in heatmap_lines(totals, end, weeks, thresholds, palette=palette):
+        console.print(line)
+    console.print(legend(palette, thresholds))
+    for line in summary_lines(summarise(totals, first, end), f"in {weeks} weeks"):
+        console.print(line)
+    return 0
+
+
 def cmd_tags(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     tags = svc.tags()
     print("\n".join(tags) if tags else "no tags yet", file=out)
@@ -415,6 +453,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("tags", help="list known tags").set_defaults(func=cmd_tags)
     sub.add_parser("projects", help="list project codes with their timers and total time"
                    ).set_defaults(func=cmd_projects)
+
+    p = sub.add_parser("activity", help="a GitHub-style heatmap of tracked time per day",
+                       description="One cell per day, shaded by tracked focus time (thresholds "
+                                   "from [activity] in the config file). Children count as part "
+                                   "of their master and overlapping timers count once.")
+    p.add_argument("--weeks", type=_positive_days, help="how many weeks (default: as many as fit, "
+                                                         "up to 52)")
+    p.add_argument("-P", "--project", metavar="CODE", help="only this project")
+    p.add_argument("-t", "--tag", help="only timers with this tag")
+    p.set_defaults(func=cmd_activity)
 
     p = sub.add_parser("templates", help="list, add, edit, save, remove or export timer templates",
                        description="Templates are presets for `start -T KEY`. They're stored in the "

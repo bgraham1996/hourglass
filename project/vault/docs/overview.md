@@ -23,6 +23,8 @@ spent time on. It's a personal tool: one user, one machine, data in a local SQLi
   are shown as "OVER by …" rather than stopping the timer.
 - **Pause/resume:** paused time never counts toward elapsed time.
 - **Tags:** label timers (`-t work -t writing`), list them with `tags`.
+- **Activity heatmap:** `hourglass activity` or `a` in the TUI: a GitHub-style grid of tracked time
+  per day, with totals and streaks.
 - **Templates:** presets (name, length, tags, project, break/child) started with `start -T KEY`,
   the TUI picker or a one-key shortcut; created from hourglass, with defaults in the config file.
 - **Project codes:** one free-text code per timer (`-P HG`), separate from tags. `projects` lists them with their total time, and `log --project` filters by one.

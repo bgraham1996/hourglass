@@ -70,7 +70,8 @@ the total tick live; a running row shows `09:30-now`.
 | `s` | Stop the selected timer (a master stops its children too) |
 | `S` | Stop every active timer (not in the footer, to save space) |
 | `c` | New **child** timer inside the selected master (or the selected child's master); the dialog says which. A blank project means the master's. Hidden when nothing can hold a child; warns if the master is paused |
-| `l` | Show / hide the Today panel |
+| `a` | **Activity** heatmap screen (below) |
+| `l` | Show / hide the Today panel (not in the footer, to save space) |
 | `t` | **Templates** picker: `enter` starts the highlighted template, `a` adds one, `e` edits it (a config default gets a database override), `d` deletes it (database templates only), `esc` closes |
 | `T` | Save the selected timer as a template (a dialog asks for its key; not in the footer) |
 | a template's quick key | Starts that template (main screen only; dialogs get the key as typing) |
@@ -104,3 +105,16 @@ the total tick live; a running row shows `09:30-now`.
   alongside (during a break it ends the break), and `b` refuses during a break.
 - The today panel indents child timers under their master (`└ review`), and its total counts
   tracked time, so children aren't added on top of their master.
+
+## Activity screen
+
+`a` opens a full-screen GitHub-style heatmap: one cell per day for as many weeks as fit (up to
+52), shaded by tracked focus time — none, under 1h, under 3h, under 5h, 5h+ (`[activity]
+thresholds` in the config). The **hourglass** theme uses four shades of its sand colour; the
+**terminal** theme, which only has the 16 ANSI colours, shades with dim and small/large squares.
+
+A cursor starts on today: `h`/`l` (or `←`/`→`) move a week, `j`/`k` (or `↓`/`↑`) a day. The **day**
+panel shows that day's tracked time and its split by project. The **summary** panel has the total,
+active days, average per active day, current and longest streak, and best day. `esc` (or `a`, `q`)
+goes back. The main screen's keys don't work here, so nothing changes a timer by accident.
+

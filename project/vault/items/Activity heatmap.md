@@ -1,13 +1,13 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: Done
 Priority: 🟡
 Bucket: ui
 Cycle: "2"
 DependsOn: "[[Parallel timers]]"
-StartDate: 
-EndDate: 
+StartDate: 2026-12-10
+EndDate: 2026-12-10
 tags: [cli, tui, stats]
 ---
 # Summary
@@ -20,6 +20,27 @@ Wed  ...
 Fri  ...
      less ·░▒▓█ more     total 212h · 4.1h/day on active days · streak 9
 ```
+
+# Outcome (2026-12-10)
+- **Data:**
+  - `TimerRepository.segments_between()` returns `SegmentRow`s (timer id, parent, kind, project, start, end) from one join.
+  - `timer_ids_with_tag()` backs the tag filter.
+- **`app/activity.py`** (pure):
+  - `daily_totals()` counts focus only. Filters come first; a child counts when its master was filtered out (as `tracked_time` does). Spans are merged and split at **DST-aware local midnights** (`_local_midnight` uses naive `combine` then `astimezone`). A test covers a 25-hour day in London.
+  - `level()` with `[activity] thresholds` (default `[1, 3, 5]` hours; must be 3 increasing numbers).
+  - `calendar()`, `month_labels()`, `weeks_that_fit()`, `heatmap_lines()` / `legend()` with a glyph-and-style **palette**, `summarise()` (total, active days, average, current streak through today or yesterday, longest streak, best day) and `fmt_hours()`.
+- **Palettes:** `░▒▓█` and `█` fill the whole cell, so rows merged into vertical bars. The grid uses squares instead:
+  - `SAND`: four hex shades of the hourglass accent
+  - `ansi_palette()`: dim plus small/large squares, for the terminal theme and the CLI
+  - `PLAIN`: `·░▒▓█`, for piped output
+- **Service:** `activity(weeks, project=, tag=)` returns (totals, first, today). `day_by_project(day)` gives the TUI's day breakdown.
+- **CLI:** `hourglass activity [--weeks N] [-P CODE] [-t TAG]`, printed through Rich: coloured on a terminal, plain when piped.
+- **TUI:** `a` opens `ActivityScreen`. It's a **ModalScreen**: a plain `Screen` leaves the app's bindings active, so `s`/`space` would have acted on timers behind it. Inside it:
+  - The column is sized to the grid.
+  - A cursor (`h`/`l` move a week, `j`/`k` a day) is drawn in the accent colour, reversed.
+  - The day panel shows the time by project, and the summary panel the totals and streaks.
+  - `a` is now in `RESERVED_KEYS`, and `l today` left the footer to keep it within 100 columns.
+- **Tests:** `ops/tests/test_activity.py` (33) covers midnight and DST splits, children, overlaps and breaks, filters, levels, layout, month labels, streaks, the config, the repository and service, the CLI, and the TUI (including that main-screen keys don't act). The suite is 372. Screenshots were checked in both themes against 5 months of seeded history.
 
 # Development Plan
 - [ ] **Data:**

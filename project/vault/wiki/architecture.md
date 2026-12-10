@@ -87,6 +87,11 @@ model and the db library. Each layer has one job:
   are shared with the CLI and TUI. It runs SQL only through the repository.
 - **`app/repository.py`**: `TimerRepository`. It owns every SQL statement and every conversion
   between a `Timer` and database rows. `TemplateRepository` does the same for `templates`.
+- **`app/activity.py`**: the heatmap, all pure: `daily_totals()` (tracked focus time per local
+  day from `SegmentRow`s, split at DST-aware local midnights, children skipped when their master
+  counts, overlaps merged), `level()`, `calendar()`, `heatmap_lines()` / `legend()` (Rich markup
+  with a glyph-and-style palette per level) and `summarise()` (totals, streaks). Its data comes
+  from one query, `TimerRepository.segments_between()`.
 - **`app/templates.py`**: the `Template` model and the validation, merge and TOML conversion
   shared by config defaults and database templates (no storage). `RESERVED_KEYS` lists the TUI
   keys a quick key can't use.

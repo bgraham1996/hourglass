@@ -33,6 +33,7 @@ Inside the project, `uv run hourglass …` or `hourglass …` also work without 
 | `templates save KEY [--id PREFIX] [--quick-key K]` | Save a timer's settings as a template: the newest active one (or `--id`), else the last timer today. |
 | `templates rm KEY` | Delete a database template (a config default can't be removed here; an overridden one shows again). |
 | `templates export [KEY…]` | Print templates as `[templates.*]` TOML, ready for the config file. |
+| `activity [--weeks N] [-P CODE] [-t TAG]` | A GitHub-style heatmap: one cell per day (Mon–Sun rows, weeks across, as many as fit up to 52), shaded by tracked focus time — none, <1h, <3h, <5h, 5h+ (`[activity] thresholds`). Then the total, active days, average per active day, current/longest streak and best day. Squares in the terminal's yellow on a terminal; `·░▒▓█` when piped. |
 | `projects` | Every project code with its timer count, total running time and last use, most recent first. |
 | `config` | The settings in effect (mode, focus/break lengths, long-break cycle, theme) and the config file path. The output is itself a valid config file. |
 | `tui` | Open the live view — see [[docs/tui|TUI]]. Plain `hourglass` with no command does the same on a terminal; when output is piped it prints help instead. |
@@ -113,6 +114,9 @@ long_break_every = 4
 
 [ui]
 theme = "hourglass"   # or "terminal": follow the terminal's colours (see [[docs/tui|TUI]])
+
+[activity]
+thresholds = [1, 3, 5]   # hours/day: the heatmap's steps (3 increasing numbers)
 ```
 
 The values above are the defaults. Unknown keys and invalid values are an error (`hourglass: …`,

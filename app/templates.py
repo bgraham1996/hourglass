@@ -34,7 +34,7 @@ KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 
 # Single-character keys the TUI's main screen already uses; a template's quick key
 # can't be one of them. ops/tests/test_templates.py checks this against the bindings.
-RESERVED_KEYS = frozenset("jkpsSncbltqT ")
+RESERVED_KEYS = frozenset("jkpsSncbltqTa ")
 
 
 class TemplateError(ValueError):

@@ -35,6 +35,7 @@ hourglass log [--date YYYY-MM-DD | --days N] [-P CODE]  # what ran today (or a d
 hourglass tags
 hourglass projects                                # project codes with their total time
 hourglass templates [add|edit|save|rm|export]     # timer presets; start one with start -T KEY
+hourglass activity [--weeks N] [-P CODE] [-t TAG] # GitHub-style heatmap of tracked time per day
 hourglass config                                  # settings in effect + config file path
 hourglass tui [--no-notify]                       # the live view
 hourglass                                         # no command: also the live view
@@ -71,10 +72,20 @@ without separate `stop`s.
 **TUI keys:** `j`/`k` select a timer · `space`/`p` pause/resume · `s` stop · `S` stop all ·
 `n` new timer · `c` new child timer inside the selected one · `b` break · `t` templates (enter
 starts; `a`/`e`/`d` add, edit, delete) · `T` save the selected timer as a template · a template's
-quick key starts it · `l` show/hide today's log · `q` quit. With several timers active, a timers panel lists them and the keys act on the selected
+quick key starts it · `a` activity heatmap (`h`/`l` week, `j`/`k` day, `esc` back) · `l` show/hide
+today's log (not in the footer) · `q` quit. With several timers active, a timers panel lists them and the keys act on the selected
 one. Quitting leaves timers running. When the planned time is up, the terminal bell
 rings and a desktop notification appears (macOS via `osascript`: if nothing shows, allow
 notifications for *Script Editor* in System Settings → Notifications).
+
+### Activity
+
+`hourglass activity` (or `a` in the TUI) draws a GitHub-style grid with one cell per day for the
+last year (as many weeks as fit), shaded by tracked focus time: none, under 1h, under 3h, under 5h,
+5h+ (change the steps with `[activity] thresholds`). Below it come the total, active days, the
+average per active day, your current and longest streak, and the best day. `-P CODE` / `-t TAG`
+narrow it to one project or tag. In the TUI, a cursor picks a day and shows its time per project.
+Children count as part of their master and overlapping timers count once, as everywhere else.
 
 ### Templates
 
@@ -114,6 +125,9 @@ long_break_every = 4      # finished focus timers per long break (pomodoro mode)
 
 [ui]
 theme = "hourglass"       # or "terminal" to follow your terminal's colour scheme
+
+[activity]
+thresholds = [1, 3, 5]    # hours/day where the heatmap steps up a shade
 
 [templates.deep]          # default templates: any number of these, all keys optional
 name = "deep work"        # default: the key
@@ -175,8 +189,8 @@ All in the Obsidian vault at `project/vault/`:
 ## Status
 
 Version 0.1.0. The CLI and TUI are working on SQLite, with break timers, configurable lengths and
-project codes, parallel timers, templates and an opt-in pomodoro mode. Next up (cycle 2): an
-activity heatmap and a Postgres backend. The plan is in `project/vault/wiki/cycle-2-plan.md`.
+project codes, parallel timers, templates, an activity heatmap and an opt-in pomodoro mode. Next
+up (cycle 2): a Postgres backend, including targeting an existing database. The plan is in `project/vault/wiki/cycle-2-plan.md`.
 
 ## License
 

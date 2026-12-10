@@ -21,6 +21,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-10 — [[Activity heatmap]]: `hourglass activity` and the TUI's `a` screen, with streaks and a per-day project split
 - 2026-12-10 — [[Timer templates]]: `start -T`, `hourglass templates …`, the TUI picker (`t`), quick keys, config defaults (migration 005)
 - 2026-12-10 — [[Free mode - pomodoro opt-in]]: plain time tracking by default; `[mode] pomodoro = true` for the cycle
 - 2026-12-09 — [[TUI - multi-timer view]]: a timers panel, `j`/`k` selection, `c` child timer, `S` stop all, alerts for every timer

@@ -56,6 +56,18 @@ def _uuid(value: str | None) -> UUID | None:
 
 
 @dataclass(frozen=True)
+class SegmentRow:
+    """One stretch of running time with what the heatmap needs to know about its timer."""
+
+    timer_id: UUID
+    parent_id: UUID | None
+    kind: TimerKind
+    project: str | None
+    started_at: dt.datetime
+    ended_at: dt.datetime | None  # None while running
+
+
+@dataclass(frozen=True)
 class ProjectSummary:
     """A project code with its usage: how many timers and how much running time."""
 
@@ -209,6 +221,28 @@ class TimerRepository:
             {"parent": str(parent_id)},
         )
         return [self._hydrate(r) for r in rows]
+
+    def segments_between(self, start: dt.datetime, end: dt.datetime) -> list[SegmentRow]:
+        """Every segment overlapping `[start, end)`, with its timer's parent, kind and project,
+        in one query (loading whole timers would be one query per timer, too slow for a year)."""
+        rows = self.db.query(
+            """
+            SELECT t.id AS timer_id, t.parent_id, t.kind, t.project_code, s.started_at, s.ended_at
+            FROM timer_segments s JOIN timers t ON t.id = s.timer_id
+            WHERE s.started_at < :end AND (s.ended_at IS NULL OR s.ended_at > :start)
+            ORDER BY s.started_at
+            """,
+            {"start": to_db_ts(start), "end": to_db_ts(end)},
+        )
+        return [SegmentRow(UUID(r["timer_id"]), _uuid(r["parent_id"]), TimerKind(r["kind"]),
+                           r["project_code"], from_db_ts(r["started_at"]), from_db_ts(r["ended_at"]))
+                for r in rows]
+
+    def timer_ids_with_tag(self, tag: str) -> set[UUID]:
+        rows = self.db.query(
+            "SELECT tt.timer_id FROM timer_tags tt JOIN tags g ON g.id = tt.tag_id "
+            "WHERE g.name = :name", {"name": tag.strip()})
+        return {UUID(r["timer_id"]) for r in rows}
 
     def list_tags(self) -> list[str]:
         return [r["name"] for r in self.db.query("SELECT name FROM tags ORDER BY name")]

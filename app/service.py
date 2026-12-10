@@ -227,6 +227,36 @@ class TimerService:
     def projects(self) -> list[ProjectSummary]:
         return self.repo.list_projects()
 
+    def activity(self, weeks: int, *, project: str | None = None, tag: str | None = None
+                 ) -> tuple[dict[dt.date, dt.timedelta], dt.date, dt.date]:
+        """Tracked focus time per local day for the heatmap: `weeks` whole weeks (Mon..Sun)
+        ending with this one. Returns (totals, first day, today)."""
+        from app.activity import _local_midnight, daily_totals  # keep service import-light
+
+        now = self.repo.clock()
+        end = now.astimezone().date()
+        first = end - dt.timedelta(days=end.weekday()) - dt.timedelta(weeks=weeks - 1)
+        rows = self.repo.segments_between(_local_midnight(first),
+                                          _local_midnight(end + dt.timedelta(days=1)))
+        ids = self.repo.timer_ids_with_tag(tag) if tag else None
+        totals = daily_totals(rows, now, project=normalise_project(project), timer_ids=ids)
+        return {d: v for d, v in totals.items() if first <= d <= end}, first, end
+
+    def day_by_project(self, day: dt.date) -> list[tuple[str | None, dt.timedelta]]:
+        """One day's tracked focus time per project (None = no project), largest first.
+        As with `log`'s by-project line, the groups can add up to more than the day."""
+        from app.activity import _local_midnight, daily_totals
+
+        rows = [r for r in self.repo.segments_between(
+            _local_midnight(day), _local_midnight(day + dt.timedelta(days=1)))
+            if r.kind is TimerKind.FOCUS]
+        groups: dict[str | None, list] = {}
+        for r in rows:
+            groups.setdefault(r.project, []).append(r)
+        now = self.repo.clock()
+        totals = [(p, daily_totals(g, now).get(day, dt.timedelta())) for p, g in groups.items()]
+        return sorted(((p, t) for p, t in totals if t), key=lambda pt: (-pt[1], pt[0] or ""))
+
     def pomodoros_since_long_break(self) -> int:
         """Finished focus timers today since the most recent long break (or the start of the day)."""
         return pomodoros_since_long_break(self.today())
