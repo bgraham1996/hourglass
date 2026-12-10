@@ -12,8 +12,21 @@ import pytest
 from textual.content import Content
 from textual.widgets import Static
 
-from app.activity import (GLYPHS, PLAIN, SAND, ansi_palette, calendar, daily_totals, fmt_hours,
-                          heatmap_lines, legend, level, month_labels, summarise, weeks_that_fit)
+from app.activity import (
+    GLYPHS,
+    PLAIN,
+    SAND,
+    ansi_palette,
+    calendar,
+    daily_totals,
+    fmt_hours,
+    heatmap_lines,
+    legend,
+    level,
+    month_labels,
+    summarise,
+    weeks_that_fit,
+)
 from app.cli import main
 from app.config import ConfigError, Settings, parse_settings
 from app.db import open_database

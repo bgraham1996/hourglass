@@ -113,6 +113,7 @@ def test_id_prefix_selection_and_ambiguity(svc, repo, clock):
 
 def test_ambiguous_id_prefix(svc, repo, clock):
     import uuid
+
     from timer import Timer
 
     for n in (1, 2):

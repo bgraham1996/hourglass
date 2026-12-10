@@ -11,15 +11,15 @@ runs in one explicit `BEGIN … COMMIT`, rolled back as a unit on error.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
 from .base import Params, Row
 
 
 def _dict_row(cursor: sqlite3.Cursor, values: tuple) -> Row:
-    return {col[0]: value for col, value in zip(cursor.description, values)}
+    return {col[0]: value for col, value in zip(cursor.description, values, strict=True)}
 
 
 def open_connection(path: str | Path = ":memory:") -> sqlite3.Connection:

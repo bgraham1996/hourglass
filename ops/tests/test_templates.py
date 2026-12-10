@@ -16,8 +16,15 @@ from app.config import ConfigError, Settings, parse_settings
 from app.db import MIGRATIONS_DIR, open_database
 from app.repository import TemplateRepository, TimerRepository
 from app.service import TimerError, TimerService
-from app.templates import (RESERVED_KEYS, Template, TemplateError, check_quick_keys, from_mapping,
-                           make_template, merge, to_toml)
+from app.templates import (
+    RESERVED_KEYS,
+    TemplateError,
+    check_quick_keys,
+    from_mapping,
+    make_template,
+    merge,
+    to_toml,
+)
 from app.tui import HourglassApp, TemplateDialog, TemplatePicker, Tick
 from libs.db import connect, migrate
 from timer import TimerKind, TimerState
@@ -285,7 +292,7 @@ def test_cli_templates_list_add_edit_rm(run):
     assert code == 0 and out.startswith("saved    standup  daily standup  15:00  @team  #meeting  key u")
     run("templates", "edit", "deep", "-m", "60", "--no-tags")
     lines = run("templates", "list")[1].splitlines()
-    deep = next(l for l in lines if l.startswith("deep"))
+    deep = next(line for line in lines if line.startswith("deep"))
     assert "1:00:00" in deep and "#" not in deep and "(db, overrides config)" in deep
     assert run("templates", "rm", "deep")[1] == "removed  deep\n"
     code, _, err = run("templates", "rm", "coffee")

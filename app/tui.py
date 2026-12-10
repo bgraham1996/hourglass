@@ -14,9 +14,11 @@ Quitting the TUI does not stop a running timer.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from uuid import UUID
 
 from rich.markup import escape
@@ -24,18 +26,31 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Center, Horizontal, Vertical
 from textual.screen import ModalScreen
-from dataclasses import replace
-
 from textual.theme import BUILTIN_THEMES, Theme
-from textual.widgets import (Button, Checkbox, Digits, Footer, Input, Label, OptionList,
-                             ProgressBar, Static)
+from textual.widgets import Button, Checkbox, Digits, Footer, Input, Label, OptionList, ProgressBar, Static
 from textual.widgets.option_list import Option
 
+from app.activity import (
+    CELL_WIDTH,
+    LABEL_WIDTH,
+    SAND,
+    ansi_palette,
+    fmt_hours,
+    heatmap_lines,
+    legend,
+    summarise,
+    weeks_that_fit,
+)
 from app.cli import fmt_duration, log_line
-from app.service import (DEFAULT_MINUTES, LONG_BREAK_EVERY, TimerError, TimerService,
-                         pomodoros_since_long_break, tracked_time, tree_order)
-from app.activity import (CELL_WIDTH, LABEL_WIDTH, SAND, ansi_palette, fmt_hours, heatmap_lines,
-                          legend, summarise, weeks_that_fit)
+from app.service import (
+    DEFAULT_MINUTES,
+    LONG_BREAK_EVERY,
+    TimerError,
+    TimerService,
+    pomodoros_since_long_break,
+    tracked_time,
+    tree_order,
+)
 from app.templates import Template, TemplateError, make_template
 from libs.ux import desktop_notify
 from timer import Timer, TimerKind, TimerState, normalise_project
@@ -146,7 +161,8 @@ def key(k: str) -> str:
 
 def status_text(timer: Timer | None) -> str:
     if timer is None:
-        return f"[dim]No active timer — press[/dim] {key('n')} [dim]to focus or[/dim] {key('b')} [dim]for a break[/dim]"
+        return (f"[dim]No active timer — press[/dim] {key('n')} [dim]to focus or[/dim] "
+                f"{key('b')} [dim]for a break[/dim]")
     bits = [f"[b]{escape(timer.name)}[/b]"]
     if timer.planned_duration is not None:
         bits.append(f"[dim]plan[/dim] {fmt_duration(timer.planned_duration)}")
@@ -245,7 +261,8 @@ def today_text(timers: list[Timer], rows: int = TODAY_ROWS) -> str:
         return "[dim]nothing logged yet[/dim]"
     total = tracked_time(timers)  # children don't add to their master; overlaps count once
     noun = "timer" if len(timers) == 1 else "timers"
-    header = f"[b]{len(timers)}[/b] [dim]{noun}[/dim]{SEP}[dim]total[/dim] [b $primary]{fmt_duration(total)}[/]"
+    header = (f"[b]{len(timers)}[/b] [dim]{noun}[/dim]{SEP}"
+              f"[dim]total[/dim] [b $primary]{fmt_duration(total)}[/]")
     breaks = [t for t in timers if t.kind.is_break]
     if breaks:
         took = fmt_duration(tracked_time(breaks))
@@ -649,15 +666,23 @@ class HourglassApp(App[None]):
     #progress PercentageStatus { color: $text-muted; }
 
     /* state colours: the whole timer panel follows the timer */
-    .idle #timer-panel { border: round $hg-line; border-title-color: $text-muted; border-subtitle-color: $text-muted; }
+    .idle #timer-panel {
+        border: round $hg-line; border-title-color: $text-muted; border-subtitle-color: $text-muted;
+    }
     .idle #countdown { color: $text-muted; }
-    .break #timer-panel { border: round $success; border-title-color: $success; border-subtitle-color: $success; }
+    .break #timer-panel {
+        border: round $success; border-title-color: $success; border-subtitle-color: $success;
+    }
     .break #countdown { color: $success; }
     .break #progress Bar > .bar--bar, .break #progress Bar > .bar--complete { color: $success; }
-    .paused #timer-panel { border: round $secondary; border-title-color: $secondary; border-subtitle-color: $secondary; }
+    .paused #timer-panel {
+        border: round $secondary; border-title-color: $secondary; border-subtitle-color: $secondary;
+    }
     .paused #countdown { color: $secondary; text-style: dim; }
     .paused #progress Bar > .bar--bar { color: $secondary; }
-    .overrun #timer-panel, .break.overrun #timer-panel { border: round $error; border-title-color: $error; border-subtitle-color: $error; }
+    .overrun #timer-panel, .break.overrun #timer-panel {
+        border: round $error; border-title-color: $error; border-subtitle-color: $error;
+    }
     .overrun #countdown { color: $error; }
     .break.overrun #countdown { color: $warning; }
     .overrun #progress Bar > .bar--complete { color: $error; }
@@ -873,10 +898,8 @@ class HourglassApp(App[None]):
         self.notify(toast, title="hourglass", timeout=15)
         if self.notifier is not None:
             planned = fmt_duration(timer.planned_duration)
-            try:
+            with contextlib.suppress(Exception):  # a failed notification must not take down the TUI
                 self.notifier(title, f"{timer.name} ({planned}) is done")
-            except Exception:  # never let a notification failure take down the TUI
-                pass
 
     # ---------------------------------------------------------- actions
 
@@ -985,11 +1008,10 @@ class HourglassApp(App[None]):
             template = next(t for t in self.templates if t.key == chosen)
             self.push_screen(TemplateDialog(template, editing=True, title=f"edit {chosen}"),
                              self._save_template)
-        elif action == "delete":
-            if self._run(self.service.delete_template, chosen) is not None:
-                self.notify(f"Deleted template '{escape(chosen)}'")
-                self.sync()
-                self.action_templates()
+        elif action == "delete" and self._run(self.service.delete_template, chosen) is not None:
+            self.notify(f"Deleted template '{escape(chosen)}'")
+            self.sync()
+            self.action_templates()
 
     def _save_template(self, fields: dict | None) -> None:
         if fields is None:

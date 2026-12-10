@@ -10,9 +10,9 @@ kept as a separately-maintained counter. This maps 1:1 onto the planned
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Callable
 from uuid import UUID, uuid4
 
 
@@ -131,13 +131,3 @@ class Timer:
     @property
     def overrun(self) -> bool:
         return self.planned_duration is not None and self.elapsed >= self.planned_duration
-
-    # ----------------------------------------------------------- setup
-
-    def load_timer(self, name: str = "unnamed", tags: list[str] | str | None = None,
-                   template=None) -> None:
-        if template is not None:
-            print("Templates not implemented yet")
-        if tags is not None:
-            self.tags.extend([tags] if isinstance(tags, str) else tags)
-        self.name = name

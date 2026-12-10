@@ -13,16 +13,16 @@ import pytest
 from textual.content import Content
 from textual.widgets import Digits, ProgressBar, Static
 
-
-def plain(markup: str) -> str:
-    """What a user actually sees for a markup string (tags applied, escapes removed)."""
-    return Content.from_markup(str(markup)).plain
-
 from app.db import open_database
 from app.repository import TimerRepository
 from app.service import TimerService
 from app.tui import HourglassApp, NewTimerScreen, countdown_text
 from timer import Timer, TimerKind, TimerState
+
+
+def plain(markup: str) -> str:
+    """What a user actually sees for a markup string (tags applied, escapes removed)."""
+    return Content.from_markup(str(markup)).plain
 
 T0 = dt.datetime(2026, 12, 8, 9, 0, tzinfo=dt.UTC)
 
@@ -566,7 +566,7 @@ def test_child_key_starts_inside_the_selected_master(svc, clock):
 def test_child_key_needs_a_running_master(svc, clock):
     async def scenario(app, pilot):
         assert app.check_action("new_child", ()) is False  # nothing selected: hidden
-        master = svc.start("session"); svc.pause(); app.sync()
+        svc.start("session"); svc.pause(); app.sync()
         assert app.check_action("new_child", ()) is True
         await pilot.press("c")
         assert not isinstance(app.screen, NewTimerScreen)
@@ -591,7 +591,7 @@ def test_stop_all_key(svc, clock):
 
 
 def test_timers_off_screen_still_alert(svc, clock):
-    short = svc.start("short", minutes=1); clock.advance(seconds=10)
+    svc.start("short", minutes=1); clock.advance(seconds=10)
     svc.start("long", minutes=60)
 
     async def scenario(app, pilot):

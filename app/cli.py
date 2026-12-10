@@ -33,12 +33,19 @@ from collections.abc import Callable
 from typing import TextIO
 
 from app.config import ConfigError, config_path, load_settings
-from app.db import (DB_URL_ENV, DatabaseSetupError, copy_database, database_info, database_url,
-                    init_database, open_database, pending_migrations)
+from app.db import (
+    DB_URL_ENV,
+    DatabaseSetupError,
+    copy_database,
+    database_info,
+    database_url,
+    init_database,
+    open_database,
+    pending_migrations,
+)
 from app.repository import TimerRepository
 from app.service import TimerError, TimerService, tracked_time, tree_order
 from timer import Timer, TimerKind, TimerState, normalise_project, utcnow
-
 
 # --------------------------------------------------------------------------- #
 # formatting
@@ -244,7 +251,8 @@ def cmd_log(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     start, end = svc.day_bounds(first, days)  # days are local days
 
     timers = svc.log(start, end)
-    label = first.isoformat() if days == 1 else f"{first.isoformat()} → {(first + dt.timedelta(days=days - 1)).isoformat()}"
+    last = first + dt.timedelta(days=days - 1)
+    label = first.isoformat() if days == 1 else f"{first.isoformat()} → {last.isoformat()}"
     project = normalise_project(args.project)
     if project is not None:
         timers = [t for t in timers if t.project == project]

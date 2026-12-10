@@ -30,11 +30,10 @@ def test_execute_outside_transaction_is_committed(db, tmp_path):
 
 
 def test_transaction_rolls_back_every_statement_on_error(db, tmp_path):
-    with pytest.raises(RuntimeError):
-        with db.transaction():
-            db.execute("INSERT INTO t (v) VALUES (?)", ("a",))
-            db.execute("INSERT INTO t (v) VALUES (?)", ("b",))
-            raise RuntimeError("boom")
+    with pytest.raises(RuntimeError), db.transaction():
+        db.execute("INSERT INTO t (v) VALUES (?)", ("a",))
+        db.execute("INSERT INTO t (v) VALUES (?)", ("b",))
+        raise RuntimeError("boom")
     assert db.query("SELECT COUNT(*) AS n FROM t")[0]["n"] == 0
     assert _count(tmp_path / "test.db") == 0
 
@@ -47,12 +46,11 @@ def test_transaction_not_visible_to_others_until_commit(db, tmp_path):
 
 
 def test_nested_transaction_joins_outer(db, tmp_path):
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError), db.transaction():
+        db.execute("INSERT INTO t (v) VALUES (?)", ("outer",))
         with db.transaction():
-            db.execute("INSERT INTO t (v) VALUES (?)", ("outer",))
-            with db.transaction():
-                db.execute("INSERT INTO t (v) VALUES (?)", ("inner",))
-            raise RuntimeError("boom")
+            db.execute("INSERT INTO t (v) VALUES (?)", ("inner",))
+        raise RuntimeError("boom")
     assert _count(tmp_path / "test.db") == 0
 
 
@@ -69,9 +67,8 @@ def test_failed_commit_rolls_back_and_leaves_no_open_transaction(tmp_path):
         "CREATE TABLE child (id INTEGER PRIMARY KEY, "
         "parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)"
     )
-    with pytest.raises(Exception):
-        with db.transaction():
-            db.execute("INSERT INTO child (parent_id) VALUES (999)")  # fails only at COMMIT
+    with pytest.raises(Exception), db.transaction():
+        db.execute("INSERT INTO child (parent_id) VALUES (999)")  # fails only at COMMIT
     assert not db.in_transaction
     assert db.query("SELECT COUNT(*) AS n FROM child")[0]["n"] == 0
     db.close()

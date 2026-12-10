@@ -11,14 +11,19 @@ import datetime as dt
 
 import pytest
 
-from app.db import (DatabaseSetupError, database_info, init_database, is_initialised,
-                    open_database, schema_tables)
+from app.db import (
+    DatabaseSetupError,
+    database_info,
+    init_database,
+    is_initialised,
+    open_database,
+    schema_tables,
+)
 from app.repository import TimerRepository
 from app.service import TimerService, tracked_time
 from libs.db import connect
 from libs.db.postgres import mask_password, translate
 from timer import TimerKind, TimerState
-
 
 # ---------------------------------------------------------------- translation (no server)
 
@@ -69,12 +74,11 @@ def test_params_rows_and_percent(pg_db):
 
 def test_transactions_roll_back_and_nest(pg_db):
     pg_db.execute("CREATE TABLE t (n int)")
-    with pytest.raises(RuntimeError):
-        with pg_db.transaction():
-            pg_db.execute("INSERT INTO t VALUES (1)")
-            with pg_db.transaction():          # joins the outer one
-                pg_db.execute("INSERT INTO t VALUES (2)")
-            raise RuntimeError("boom")
+    with pytest.raises(RuntimeError), pg_db.transaction():
+        pg_db.execute("INSERT INTO t VALUES (1)")
+        with pg_db.transaction():          # joins the outer one
+            pg_db.execute("INSERT INTO t VALUES (2)")
+        raise RuntimeError("boom")
     assert pg_db.query("SELECT count(*) AS c FROM t") == [{"c": 0}]
     assert not pg_db.in_transaction
     with pg_db.transaction():
@@ -177,8 +181,7 @@ def test_features_end_to_end(pg_db):
     assert sorted(started.tags) == ["code", "extra"]
     assert svc.template("rev").minutes == 25
 
-    import time
-    totals, first, end = svc.activity(1)
+    totals, _first, _end = svc.activity(1)
     assert sum(totals.values(), dt.timedelta()) >= dt.timedelta(minutes=30)
 
 

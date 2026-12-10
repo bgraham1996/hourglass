@@ -86,7 +86,7 @@ def test_only_new_migrations_apply(db, tmp_path):
 def test_failed_migration_rolls_back_only_itself(db, tmp_path):
     _write(tmp_path, "001_ok.sql", "CREATE TABLE a (x INT);")
     _write(tmp_path, "002_bad.sql", "CREATE TABLE b (y INT);\nINSERT INTO nope VALUES (1);")
-    with pytest.raises(MigrationError, match="002_bad.sql"):
+    with pytest.raises(MigrationError, match=r"002_bad\.sql"):
         migrate(db, tmp_path)
     assert current_version(db) == 1
     assert "a" in _tables(db)

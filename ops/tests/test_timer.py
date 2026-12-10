@@ -102,14 +102,6 @@ def test_invalid_transitions_raise(setup, action):
         getattr(t, action)()
 
 
-def test_load_timer_sets_name_and_flattens_tags():
-    t = Timer()
-    t.load_timer("deep work", tags=["focus", "writing"])
-    t.load_timer("deep work", tags="extra")
-    assert t.name == "deep work"
-    assert t.tags == ["focus", "writing", "extra"]
-
-
 def test_ids_are_unique():
     assert Timer().id != Timer().id
 

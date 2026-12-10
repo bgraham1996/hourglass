@@ -27,7 +27,6 @@ from app.templates import Template
 from libs.db import Database, Row
 from timer import Segment, Timer, TimerKind, TimerState, normalise_project, utcnow
 
-
 # --------------------------------------------------------------------------- #
 # conversions
 # --------------------------------------------------------------------------- #

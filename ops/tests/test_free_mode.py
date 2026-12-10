@@ -88,7 +88,7 @@ def test_unset_focus_minutes_is_printed_commented_out():
 
 @pytest.mark.parametrize("value", [1, "true", "yes", 0])
 def test_pomodoro_must_be_a_bool(value):
-    with pytest.raises(ConfigError, match="mode.pomodoro must be true or false"):
+    with pytest.raises(ConfigError, match=r"mode\.pomodoro must be true or false"):
         parse_settings({"mode": {"pomodoro": value}})
 
 

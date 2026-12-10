@@ -51,7 +51,7 @@ def notification_command(title: str, message: str, *, sound: str | None = "Glass
         argv = ["osascript"]
         for line in _APPLESCRIPT:
             argv += ["-e", line]
-        return argv + [title, message, sound or ""]
+        return [*argv, title, message, sound or ""]
     if platform.startswith("linux") and which("notify-send"):
         return ["notify-send", "--app-name", title, title, message]
     return None

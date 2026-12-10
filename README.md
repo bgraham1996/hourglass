@@ -202,20 +202,25 @@ parent_id, started_at, ended_at, planned_seconds, running_seconds, tags), e.g.
 ```bash
 uv run pytest            # the whole suite (ops/tests/); Postgres tests skip without a server
 HOURGLASS_TEST_PG_URL=postgresql://… uv run --extra db pytest   # also run them, each in a throwaway schema
+uv run ruff check        # lint (rules in pyproject.toml); --fix applies the safe fixes
 uv run main.py doctor    # scaffold health check (toolchain, venv, vault)
 ```
 
 ```
-app/              hourglass itself: cli.py, tui.py, service.py, repository.py, db.py, migrations/
-src/timer.py      the Timer model (UTC, pause/resume via segments)
-src/libs/         reusable building blocks: db (protocol, SQLite, migrations), ux (notifications), logs
+app/              hourglass itself: cli.py, tui.py, service.py, repository.py, config.py, db.py,
+                  templates.py, activity.py, migrations/ (SQLite; postgres/ for Postgres)
+src/timer.py      the Timer model (UTC, pause/resume via segments, parent/child links)
+src/libs/         reusable building blocks: db (protocol, SQLite, Postgres, migrations),
+                  ux (notifications), logs
 ops/tests/        pytest suite
 project/vault/    Obsidian vault: docs, engineering wiki, dev-item board
 .bootstrap/       project scaffolder (behind main.py); not app code
 ```
 
-`src/` is put on the import path by `app/__main__.py` (and by pytest's `pythonpath`); the
-project isn't packaged yet.
+hourglass is packaged with hatchling: `src/timer.py` and `src/libs/` install as the top-level
+`timer` and `libs` modules, next to `app/`. In the repo, `uv sync` installs the project in
+editable mode, so `uv run hourglass` / `uv run -m app` import them straight from `src/`; pytest
+also has `src/` on its `pythonpath`.
 
 ## Documentation
 

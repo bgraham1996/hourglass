@@ -11,8 +11,9 @@ Portable-SQL conventions (see project/vault/wiki/db-layer.md):
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
-from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 Params = Mapping[str, Any] | Sequence[Any]
 Row = dict[str, Any]

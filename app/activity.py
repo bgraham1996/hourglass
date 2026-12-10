@@ -90,7 +90,7 @@ def level(total: dt.timedelta | None, thresholds: tuple[float, ...] = (1, 3, 5))
 
 
 def calendar(end: dt.date, weeks: int) -> list[list[dt.date | None]]:
-    """7 rows (Mon..Sun) × `weeks` columns ending with the week holding `end`; days after
+    """7 rows (Mon..Sun) by `weeks` columns ending with the week holding `end`; days after
     `end` are None."""
     first = end - dt.timedelta(days=end.weekday()) - dt.timedelta(weeks=weeks - 1)
     grid = []

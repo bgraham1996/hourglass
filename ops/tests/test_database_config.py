@@ -15,8 +15,16 @@ import pytest
 
 from app.cli import main
 from app.config import ConfigError, Settings, parse_settings
-from app.db import (DEFAULT_SCHEMA, DatabaseSetupError, copy_database, database_url,
-                    init_database, open_database, pending_migrations, table_counts)
+from app.db import (
+    DEFAULT_SCHEMA,
+    DatabaseSetupError,
+    copy_database,
+    database_url,
+    init_database,
+    open_database,
+    pending_migrations,
+    table_counts,
+)
 from app.repository import TimerRepository
 from app.service import TimerService
 from libs.db import connect

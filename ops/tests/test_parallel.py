@@ -145,7 +145,7 @@ def test_break_cannot_be_a_parent(svc):
 
 
 def test_resolve_parent(svc, clock, session):
-    master, child = session
+    master, _child = session
     assert svc.resolve_parent().id == master.id  # newest running top-level, not the child
     assert svc.resolve_parent("session").id == master.id
     assert svc.resolve_parent(str(master.id)[:8]).id == master.id
@@ -194,7 +194,7 @@ def test_pausing_master_pauses_and_resumes_its_children(svc, repo, clock, sessio
 
 
 def test_default_resume_picks_the_master_not_its_stuck_child(svc, repo, session):
-    master, child = session
+    master, _child = session
     svc.pause(str(master.id))
     assert svc.resume().id == master.id
 
@@ -281,7 +281,7 @@ def test_break_pauses_children_and_resumes_them(svc, repo, clock, session):
 
 def test_child_waits_for_master_paused_by_hand_during_a_break(svc, repo, clock, session):
     master, child = session
-    lone = svc.start("lone"); clock.advance(minutes=1)   # the break stops this one
+    svc.start("lone"); clock.advance(minutes=1)   # the break stops this one
     brk = svc.start_break()
     svc.resume(str(master.id))   # resume the session by hand during the break...
     svc.pause(str(master.id))    # ...and pause it again by hand
@@ -293,7 +293,7 @@ def test_child_waits_for_master_paused_by_hand_during_a_break(svc, repo, clock, 
 
 
 def test_masters_do_not_count_as_pomodoros(svc, clock, session):
-    master, child = session
+    master, _child = session
     clock.advance(minutes=20)
     svc.stop(str(master.id))      # stops the child too
     assert svc.pomodoros_since_long_break() == 1

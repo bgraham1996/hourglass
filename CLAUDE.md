@@ -14,6 +14,7 @@ uv run main.py      # ongoing project commands (doctor | add-lib | container | s
 uv run hourglass    # the hourglass CLI itself (start | break | pause | resume | stop | status | log | tags | projects | templates | activity | db | config | tui); also `uv run -m app`
 uv run hourglass tui  # the live Textual TUI (app/tui.py)
 uv run pytest       # run tests (Postgres ones skip without HOURGLASS_TEST_PG_URL)
+uv run ruff check   # lint (rules in pyproject.toml; --fix for safe autofixes; no formatter)
 HOURGLASS_TEST_PG_URL=postgresql://… uv run --extra db pytest   # + Postgres, each test in a throwaway schema
 ```
 
