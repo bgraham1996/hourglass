@@ -5,18 +5,21 @@ tags: [overview]
 
 # Overview
 
-*hourglass: a pomodoro-style timer with a CLI and a live TUI.*
+*hourglass: a terminal time tracker and timer, with an optional pomodoro mode, a CLI and a live TUI.*
 
 ## Purpose
 
 hourglass is for working in focused, timed blocks without leaving the terminal. You start a timer
-for what you're working on (25 minutes by default), pause it when you're interrupted, and stop it
+for what you're working on (open-ended, or with a planned length), pause it when you're interrupted, and stop it
 when you're done. Everything is recorded, so at the end of the day you can see what you actually
 spent time on. It's a personal tool: one user, one machine, data in a local SQLite file.
 
 ## Features
 
-- **Timed sessions:** a planned length (default 25 min), or open-ended (`-m 0`). Overruns
+- **Two modes:** free mode (the default) tracks time with open-ended timers and breaks that pause
+  what's running; pomodoro mode (`[mode] pomodoro = true`) adds 25-minute focus timers, short/long
+  breaks and the cycle line.
+- **Timed sessions:** a planned length (`-m`, or `focus_minutes`), or open-ended. Overruns
   are shown as "OVER by …" rather than stopping the timer.
 - **Pause/resume:** paused time never counts toward elapsed time.
 - **Tags:** label timers (`-t work -t writing`), list them with `tags`.

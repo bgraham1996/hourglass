@@ -20,15 +20,15 @@ Inside the project, `uv run hourglass …` or `hourglass …` also work without 
 
 | Command | What it does |
 |---|---|
-| `start [NAME] [-m MIN] [-t TAG]… [-P CODE] [--sub \| --in REF]` | Start a focus timer. Default name `focus`, default plan **25 min**; `-m 0` = open-ended. `-t` repeats. `-P` sets the project code. `--sub` starts it inside the newest running timer, `--in` inside a named one. Other timers keep running; an active break ends. |
-| `break [--short \| --long] [-m MIN]` | Take a break: short (5 min) or long (15 min), picked automatically unless forced. Stops the current pomodoro and pauses everything else until the break ends. |
+| `start [NAME] [-m MIN] [-t TAG]… [-P CODE] [--sub \| --in REF]` | Start a focus timer. Default name `focus`; open-ended unless `-m` or `focus_minutes` gives a plan (**25 min** in pomodoro mode); `-m 0` = open-ended. `-t` repeats. `-P` sets the project code. `--sub` starts it inside the newest running timer, `--in` inside a named one. Other timers keep running; an active break ends. |
+| `break [--short \| --long] [-m MIN]` | Take a break: running timers pause until it ends. Free mode: an untimed `break` (`-m` times it; `--short`/`--long` use those lengths). Pomodoro mode: short (5 min) or long (15 min), picked automatically unless forced, and the current pomodoro is stopped. |
 | `status [--id PREFIX \| --name NAME]` | Every active timer (children indented), or one: elapsed, remaining (or how far **OVER**), project, tags, short id. |
 | `pause` / `resume` `[--id PREFIX \| --name NAME]` | Pause and resume (default: the newest running / paused timer). A master's children pause and resume with it. Paused time never counts toward elapsed. |
 | `stop [--id PREFIX \| --name NAME \| --all]` | Finish a timer (default: the newest running one), with its children. `--all` stops everything. |
 | `log [--date YYYY-MM-DD \| --days N] [-P CODE]` | Timers that ran on a local day (default today) or the last N days, with total time (split into focus / breaks when there were breaks). `-P` shows only one project. A `by project` line splits the time when more than one project appears. |
 | `tags` | All known tags. |
 | `projects` | Every project code with its timer count, total running time and last use, most recent first. |
-| `config` | The settings in effect (focus/break lengths, long-break cycle) and the config file path. The output is itself a valid config file. |
+| `config` | The settings in effect (mode, focus/break lengths, long-break cycle, theme) and the config file path. The output is itself a valid config file. |
 | `tui` | Open the live view — see [[docs/tui|TUI]]. Plain `hourglass` with no command does the same on a terminal; when output is piped it prints help instead. |
 
 **Project codes** are one free-text code per timer, separate from tags: tags describe the kind of
@@ -56,13 +56,19 @@ indented under their master. Commands also report what they did to other timers 
 and overlapping top-level timers count once. The `by project` line can add up to more than the
 total when a child's project differs from its master's.
 
-Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **long break**
-(15 min) after every 4 finished focus timers (all three [[#Settings|configurable]]) since the last long break (counted per local day).
-A master doesn't count as a pomodoro; its children do. `break` **stops the current pomodoro** (the
-newest active focus timer that isn't a master) and **pauses everything else** that's running.
-Ending the break, by stopping it or by starting a focus timer, resumes what it paused. So
+**Free mode** (the default) is plain time tracking. `start` is open-ended unless `-m` or
+`focus_minutes` gives a plan. `break` **pauses everything that's running** and starts an untimed
+`break` (`-m` times it). Ending the break, by stopping it or by starting a focus timer, resumes what
+it paused. Timers you paused yourself stay paused.
+
+**Pomodoro mode** (`[mode] pomodoro = true`) adds the cycle: focus timers default to 25 minutes, and
+breaks are a **short break** (5 min) by default and a **long break** (15 min) after every 4 finished
+focus timers (all three [[#Settings|configurable]]) since the last long break (counted per local
+day). A master doesn't count as a pomodoro; its children do. `break` **stops the current pomodoro**
+(the newest active focus timer that isn't a master) and pauses everything else. So
 `start` → `break` → `start` → … works without separate `stop`s, and a session waits out its breaks.
-`break` refuses while on a break.
+
+In both modes `break` refuses while on a break.
 
 ## Example
 
@@ -84,8 +90,11 @@ timers for 2026-12-08
 `~/.config/hourglass/config.toml` (or `$XDG_CONFIG_HOME/hourglass/`, or `HOURGLASS_CONFIG`), all keys optional:
 
 ```toml
+[mode]
+pomodoro = false      # true: the pomodoro cycle
+
 [timers]
-focus_minutes = 25
+# focus_minutes = 25  # unset: open-ended (25 in pomodoro mode); set it to plan every timer
 short_break_minutes = 5
 long_break_minutes = 15
 long_break_every = 4

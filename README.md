@@ -1,7 +1,7 @@
 # hourglass
 
-A pomodoro-style timer for the terminal: a quick **CLI** for starting, pausing and stopping
-timers, and a live **TUI** with a big countdown, progress bar, today's log and a desktop
+A time tracker and timer for the terminal, with an optional pomodoro mode: a quick **CLI** for
+starting, pausing and stopping timers (several at once if you like), and a live **TUI** with a big countdown, progress bar, today's log and a desktop
 notification when time's up. Timers are saved to a local SQLite database, so they survive
 restarts and the CLI and TUI stay in step.
 
@@ -27,8 +27,8 @@ also work.
 ## Use
 
 ```bash
-hourglass start [NAME] [-m MIN] [-t TAG]... [-P CODE] [--sub | --in REF]  # default "focus", 25 min
-hourglass break [--short | --long] [-m MINUTES]   # 5-min break, or 15 min every 4th pomodoro (configurable)
+hourglass start [NAME] [-m MIN] [-t TAG]... [-P CODE] [--sub | --in REF]  # default "focus", open-ended
+hourglass break [--short | --long] [-m MINUTES]   # pause what's running until the break ends
 hourglass status                                  # every active timer: elapsed, remaining / OVER by
 hourglass pause | resume | stop [--id ID | --name NAME]   # stop also takes --all
 hourglass log [--date YYYY-MM-DD | --days N] [-P CODE]  # what ran today (or a day / range), with totals
@@ -57,10 +57,14 @@ A timer can carry one **project code** (`-P HG`, or the project field in the TUI
 dialog) alongside its tags. Codes are free text and are created the first time you use them.
 `hourglass projects` lists them with their total time, and `log -P CODE` shows one project.
 
-Breaks follow the pomodoro cycle: a **short break** (5 min) by default and a **long break**
-(15 min) after every 4 finished focus timers since the last long break (counted per local day).
-`break` stops the current pomodoro and pauses everything else (a session waits out the break), and
-`start` ends an active break and resumes what it paused, so `start` → `break` → `start` → … works
+**Two modes.** By default hourglass is a plain time tracker (**free mode**): `start` is open-ended
+unless you give `-m` or set `focus_minutes`, and `break` pauses everything that's running until the
+break ends (stop it, or start a timer); the break is untimed unless you give `-m`.
+
+Set `[mode] pomodoro = true` for **pomodoro mode**: focus timers are 25 minutes, and `break` stops
+the current pomodoro, pauses everything else, and picks a **short break** (5 min), or a **long
+break** (15 min) after every 4 finished focus timers since the last long break (counted per local
+day). The TUI shows a cycle line (`●●◐○  pomodoro 3 of 4`). `start` → `break` → `start` → … works
 without separate `stop`s.
 
 **TUI keys:** `j`/`k` select a timer · `space`/`p` pause/resume · `s` stop · `S` stop all ·
@@ -72,15 +76,18 @@ notifications for *Script Editor* in System Settings → Notifications).
 
 ### Settings
 
-Timer lengths, the pomodoro cycle and the TUI colours are read from `~/.config/hourglass/config.toml`
+The mode, timer lengths, the pomodoro cycle and the TUI colours are read from `~/.config/hourglass/config.toml`
 (`$XDG_CONFIG_HOME/hourglass/`, or any path in `HOURGLASS_CONFIG`). Every key is optional:
 
 ```toml
+[mode]
+pomodoro = false          # true: the pomodoro cycle (25-min focus, short/long breaks, cycle line)
+
 [timers]
-focus_minutes = 25        # default `start` / new-timer length
+# focus_minutes = 25      # default `start` / new-timer length; unset = open-ended (25 in pomodoro mode)
 short_break_minutes = 5
 long_break_minutes = 15
-long_break_every = 4      # finished focus timers per long break
+long_break_every = 4      # finished focus timers per long break (pomodoro mode)
 
 [ui]
 theme = "hourglass"       # or "terminal" to follow your terminal's colour scheme
@@ -136,7 +143,7 @@ All in the Obsidian vault at `project/vault/`:
 ## Status
 
 Version 0.1.0. The CLI and TUI are working on SQLite, with break timers, configurable lengths and
-project codes. Next up (cycle 2): parallel timers, templates, an opt-in pomodoro mode, an
+project codes, parallel timers and an opt-in pomodoro mode. Next up (cycle 2): templates, an
 activity heatmap and a Postgres backend. The plan is in `project/vault/wiki/cycle-2-plan.md`.
 
 ## License

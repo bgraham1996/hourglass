@@ -51,7 +51,7 @@ this theme the new-timer dialog hides the view behind it instead of dimming it.
 
 The theme can also be switched for the session from the command palette (`ctrl+p` → themes).
 
-Under the status line, the **cycle line** shows where you are in the pomodoro cycle: `●` a
+In **pomodoro mode** only (`[mode] pomodoro = true`), the **cycle** panel shows where you are in the pomodoro cycle: `●` a
 finished pomodoro, `◐` the one in progress, `○` still to go before the long break. For example,
 `●●◐○  pomodoro 3 of 4` or `●●○○  2 of 4 done · on a short break`. It says *long break due* once 4
 are done, and *cycle complete* during the long break, after which it starts again at `○○○○`. The
@@ -71,8 +71,8 @@ the total tick live; a running row shows `09:30-now`.
 | `S` | Stop every active timer (not in the footer, to save space) |
 | `c` | New **child** timer inside the selected master (or the selected child's master); the dialog says which. A blank project means the master's. Hidden when nothing can hold a child; warns if the master is paused |
 | `l` | Show / hide the Today panel |
-| `b` | Take a break — stops the focus timer and starts a short or long break (see [[docs/cli\|CLI]] for the rule) |
-| `n` | New top-level timer, alongside any others — dialog for name, minutes (prefilled with `focus_minutes` from the config; 0 = open-ended), an optional project code and comma-separated tags; `enter` starts, `esc` cancels. The new timer is selected |
+| `b` | Take a break — running timers pause until it ends. Free mode: an untimed break. Pomodoro mode: stops the current pomodoro and starts a short or long break (see [[docs/cli\|CLI]] for the rules) |
+| `n` | New top-level timer, alongside any others — dialog for name, minutes (prefilled with the default plan: `focus_minutes`, or 0 = open-ended in free mode, 25 in pomodoro mode), an optional project code and comma-separated tags; `enter` starts, `esc` cancels. The new timer is selected |
 | `q` | Quit — **timers keep running** in the database |
 | `ctrl+p` | Textual command palette (themes etc.) |
 

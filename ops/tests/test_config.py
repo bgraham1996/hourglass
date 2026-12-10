@@ -106,7 +106,7 @@ def test_to_toml_round_trips():
 @pytest.fixture
 def svc(clock):
     db = open_database("sqlite://")
-    yield TimerService(TimerRepository(db, clock=clock), Settings(50, 10, 30, 2))
+    yield TimerService(TimerRepository(db, clock=clock), Settings(50, 10, 30, 2, pomodoro=True))
     db.close()
 
 
@@ -154,7 +154,7 @@ def run(tmp_path, clock):
 
 def test_cli_uses_config(run, custom):
     assert "remaining 50:00" in run("start", "write")[1]
-    assert "remaining 10:00" in run("break")[1]
+    assert "remaining 10:00" in run("break", "--short")[1]  # free mode: a forced kind uses its length
     assert "remaining 05:00" in run("start", "-m", "5")[1]
 
 

@@ -10,10 +10,13 @@ Front-ends only translate input/output; the rules live here:
 - **Cascades.** Stopping a master stops its children. Pausing a master pauses its
   running children (`paused_by` = the master), and resuming it resumes exactly
   those. A child can't be resumed while its master is paused.
-- **Breaks (pomodoro behaviour).** A break stops the current pomodoro (the newest
-  active focus timer that isn't a master) and pauses everything else that's
-  running (`paused_by` = the break). Ending the break — stopping it, or starting a
-  focus timer — resumes what it paused.
+- **Modes.** Free mode (the default) is plain time tracking: `start` is open-ended
+  unless `focus_minutes` is set, and a break pauses everything that's running.
+  Pomodoro mode (`[mode] pomodoro = true`) adds the cycle: 25-minute focus timers,
+  and a break stops the current pomodoro (the newest active focus timer that
+  isn't a master), picks short or long, and pauses the rest. Either way the
+  paused timers get `paused_by` = the break, and ending the break — stopping it,
+  or starting a focus timer — resumes them.
 - **Targets.** pause/resume/stop act on a timer picked by id prefix, by name, or
   by default the most recently started timer the action applies to.
 - **Tracked time** counts top-level timers only, with overlaps counted once
@@ -26,13 +29,13 @@ import datetime as dt
 from collections.abc import Iterable
 from uuid import UUID
 
-from app.config import Settings
+from app.config import POMODORO_FOCUS_MINUTES, Settings
 from app.repository import ProjectSummary, TimerRepository
 from timer import Timer, TimerKind, TimerState, normalise_project
 
 # Built-in defaults; the effective values come from `TimerService.settings` (app/config.py).
 _DEFAULTS = Settings()
-DEFAULT_MINUTES = _DEFAULTS.focus_minutes  # a classic pomodoro
+DEFAULT_MINUTES = POMODORO_FOCUS_MINUTES  # a classic pomodoro
 SHORT_BREAK_MINUTES = _DEFAULTS.short_break_minutes
 LONG_BREAK_MINUTES = _DEFAULTS.long_break_minutes
 LONG_BREAK_EVERY = _DEFAULTS.long_break_every  # pomodoros (finished focus timers) per long break
@@ -40,6 +43,7 @@ LONG_BREAK_EVERY = _DEFAULTS.long_break_every  # pomodoros (finished focus timer
 _UNSET = object()  # "use the configured default" for start(minutes=...)
 
 BREAK_NAMES = {TimerKind.SHORT_BREAK: "short break", TimerKind.LONG_BREAK: "long break"}
+FREE_BREAK_NAME = "break"  # free mode's one kind of break (stored as a short break)
 
 RUNNING, PAUSED = TimerState.RUNNING, TimerState.PAUSED
 
@@ -233,8 +237,9 @@ class TimerService:
     def start(self, name: str = "focus", minutes: float | None = _UNSET,  # type: ignore[assignment]
               tags: Iterable[str] = (), project: str | None = None,
               parent: UUID | None = None) -> Timer:
-        """Start a focus timer. `minutes` defaults to `settings.focus_minutes`; None or 0
-        means open-ended (no plan). `project` is a free-text project code (trimmed; blank
+        """Start a focus timer. `minutes` defaults to `settings.default_focus_minutes`
+        (open-ended in free mode unless `focus_minutes` is set); None or 0 means
+        open-ended (no plan). `project` is a free-text project code (trimmed; blank
         means none), created on first use. `parent` starts it inside that master, which
         must be a running, top-level focus timer; the child inherits its project unless
         one is given.
@@ -246,19 +251,23 @@ class TimerService:
             self._end_breaks()
             master = self._check_parent(parent) if parent is not None else None
             if minutes is _UNSET:
-                minutes = self.settings.focus_minutes
+                minutes = self.settings.default_focus_minutes
             project = normalise_project(project)
             if master is not None and project is None:
                 project = master.project
             return self._start(TimerKind.FOCUS, name, minutes, tags, project, master)
 
     def start_break(self, kind: TimerKind | None = None, minutes: float | None = None) -> Timer:
-        """Start a break: short or long (default: `next_break_kind()`), with that kind's
-        configured length unless `minutes` is given.
+        """Start a break. Everything that's running is paused until the break ends, and
+        an active break is an error.
 
-        The current pomodoro — the newest active focus timer that isn't a master — is
-        stopped first, so it counts toward the long-break cycle. Everything else that's
-        running is paused until the break ends. An active break is an error.
+        Free mode: one plain "break", untimed unless `minutes` is given (forcing `kind`
+        gives that kind's name and configured length).
+
+        Pomodoro mode: short or long (default: `next_break_kind()`), with that kind's
+        configured length unless `minutes` is given. The current pomodoro — the newest
+        active focus timer that isn't a master — is stopped first, so it counts toward
+        the long-break cycle.
         """
         if kind is not None and not kind.is_break:
             raise ValueError(f"not a break kind: {kind}")
@@ -267,12 +276,18 @@ class TimerService:
             if (brk := next((t for t in active if t.kind.is_break), None)) is not None:
                 raise TimerError(f"'{brk.name}' is already {brk.state} ({str(brk.id)[:8]}) "
                                  "— stop it first")
-            pomodoro = _newest(t for t in active
-                               if t.kind is TimerKind.FOCUS and not self._is_master(t))
-            if pomodoro is not None:
-                self._stop_tree(pomodoro)
-            kind = kind or self.next_break_kind()
-            brk = self._start(kind, BREAK_NAMES[kind], minutes or self.break_minutes(kind), ())
+            if not self.settings.pomodoro:
+                if kind is None:
+                    brk = self._start(TimerKind.SHORT_BREAK, FREE_BREAK_NAME, minutes, ())
+                else:
+                    brk = self._start(kind, BREAK_NAMES[kind], minutes or self.break_minutes(kind), ())
+            else:
+                pomodoro = _newest(t for t in active
+                                   if t.kind is TimerKind.FOCUS and not self._is_master(t))
+                if pomodoro is not None:
+                    self._stop_tree(pomodoro)
+                kind = kind or self.next_break_kind()
+                brk = self._start(kind, BREAK_NAMES[kind], minutes or self.break_minutes(kind), ())
             for t in self.repo.active():
                 if t.state is RUNNING and t.id != brk.id:
                     t.pause()

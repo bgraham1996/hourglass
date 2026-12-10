@@ -42,11 +42,18 @@ def svc(repo):
     return TimerService(repo)
 
 
-def test_start_persists_a_running_timer_with_default_plan(svc, repo):
+def test_start_persists_a_running_timer(svc, repo):
     t = svc.start("write", tags=["work"])
     assert t.state is TimerState.RUNNING
-    assert t.planned_duration == dt.timedelta(minutes=25)
+    assert t.planned_duration is None  # free mode: open-ended unless focus_minutes is set
     assert repo.get(t.id) == t
+
+
+def test_pomodoro_mode_plans_25_minutes(repo):
+    from app.config import Settings
+
+    t = TimerService(repo, Settings(pomodoro=True)).start("write")
+    assert t.planned_duration == dt.timedelta(minutes=25)
 
 
 @pytest.mark.parametrize("minutes", [0, None])

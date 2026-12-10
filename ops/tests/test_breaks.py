@@ -13,6 +13,7 @@ from textual.content import Content
 from textual.widgets import Digits, Static
 
 from app.cli import main
+from app.config import Settings
 from app.db import MIGRATIONS_DIR, open_database
 from app.repository import TimerRepository
 from app.service import LONG_BREAK_EVERY, TimerError, TimerService
@@ -57,7 +58,8 @@ def repo(clock):
 
 @pytest.fixture
 def svc(repo):
-    return TimerService(repo)
+    # Everything here is the pomodoro cycle, which is opt-in (free mode is the default).
+    return TimerService(repo, Settings(pomodoro=True))
 
 
 def pomodoro(svc, clock, name="focus") -> None:
@@ -187,7 +189,8 @@ def test_paused_focus_is_stopped_by_break(svc, repo, clock):
 # ------------------------------------------------------------------ CLI
 
 @pytest.fixture
-def run(tmp_path, clock):
+def run(tmp_path, clock, isolated_config):
+    isolated_config.write_text("[mode]\npomodoro = true\n")
     url = f"sqlite:///{tmp_path / 'cli.db'}"
 
     def _run(*argv: str) -> tuple[int, str, str]:

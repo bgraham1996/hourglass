@@ -13,8 +13,8 @@
     hourglass tui          # live view (Textual)
     hourglass              # no command: the live view too (help if not on a terminal)
 
-Global `--db URL` overrides `HOURGLASS_DB_URL` / the default database file. Timer lengths
-and the pomodoro cycle come from the config file (see app/config.py).
+Global `--db URL` overrides `HOURGLASS_DB_URL` / the default database file. The mode (free
+or pomodoro), timer lengths and the pomodoro cycle come from the config file (see app/config.py).
 Times are stored in UTC and shown in local time.
 """
 
@@ -291,7 +291,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("start", help="start a focus timer (ends an active break; others keep running)")
     p.add_argument("name", nargs="?", default="focus", help="what you're working on")
     p.add_argument("-m", "--minutes", type=float, default=None,
-                   help="planned length (default: focus_minutes from config, 25 out of the box; "
+                   help="planned length (default: focus_minutes from config; unset means "
+                        "open-ended, or 25 in pomodoro mode; "
                         "0 = open-ended)")
     p.add_argument("-t", "--tag", action="append", default=[], help="tag (repeatable)")
     p.add_argument("-P", "--project", metavar="CODE",
@@ -315,17 +316,19 @@ def build_parser() -> argparse.ArgumentParser:
             target.add_argument("--all", action="store_true", help="stop every active timer")
         p.set_defaults(func=_transition(action))
 
-    p = sub.add_parser("break", help="take a break (stops the current focus timer)",
-                       description="Start a break: short by default, long after every N finished "
+    p = sub.add_parser("break", help="take a break (running timers pause until it ends)",
+                       description="Start a break. Running timers pause and resume when the break "
+                                   "ends (stop it, or start a timer). Free mode: an untimed break "
+                                   "unless -m is given. Pomodoro mode: the current focus timer is "
+                                   "stopped and the break is short, or long after every N finished "
                                    "focus timers today (5 / 15 min and N=4 out of the box; see "
-                                   "`hourglass config`). The newest focus timer is stopped first "
-                                   "and any others pause until the break ends.")
+                                   "`hourglass config`).")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--short", dest="kind", action="store_const", const=TimerKind.SHORT_BREAK,
-                   help="force a short break")
+                   help="a short break (short_break_minutes)")
     g.add_argument("--long", dest="kind", action="store_const", const=TimerKind.LONG_BREAK,
-                   help="force a long break")
-    p.add_argument("-m", "--minutes", type=float, help="override the break length")
+                   help="a long break (long_break_minutes)")
+    p.add_argument("-m", "--minutes", type=float, help="the break length")
     p.set_defaults(func=cmd_break, kind=None)
 
     p = sub.add_parser("status", help="show the active timers")

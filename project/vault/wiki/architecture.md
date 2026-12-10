@@ -17,7 +17,7 @@ code that exists now.
 
 ## What it is, in one paragraph
 
-hourglass is a pomodoro-style timer with two front-ends, a one-shot **CLI**
+hourglass is a terminal time tracker (with an optional pomodoro mode) with two front-ends, a one-shot **CLI**
 (`hourglass start|pause|…`) and a live **Textual TUI** (`hourglass tui`), over a
 shared SQLite database. The central design decision is that **the database is the only state**.
 No process holds a timer in memory between commands. Every action loads the active timer, applies
@@ -90,9 +90,10 @@ model and the db library. Each layer has one job:
 - **`app/db.py`**: hourglass's database settings. It picks the URL (`--db`, then
   `HOURGLASS_DB_URL`, then `$XDG_DATA_HOME/hourglass/hourglass.db`) and runs the migrations in
   `app/migrations/` when the database is opened.
-- **`app/config.py`**: user settings. It loads `[timers]` and `[ui]` from `~/.config/hourglass/config.toml`
-  (or `HOURGLASS_CONFIG`) into a frozen `Settings` (focus/short/long minutes, `long_break_every`,
-  `theme`). `SECTIONS` maps each field to its section.
+- **`app/config.py`**: user settings. It loads `[mode]`, `[timers]` and `[ui]` from `~/.config/hourglass/config.toml`
+  (or `HOURGLASS_CONFIG`) into a frozen `Settings` (`pomodoro`, focus/short/long minutes,
+  `long_break_every`, `theme`). `focus_minutes` is None when unset; `default_focus_minutes` turns
+  that into open-ended (free mode) or 25 (pomodoro mode), and `to_toml()` prints it commented out. `SECTIONS` maps each field to its section.
   The TUI maps `theme` to a Textual theme through `THEMES` in `app/tui.py`.
   `cli.main()` loads it once and passes it to `TimerService(repo, settings)`, which the TUI reads
   for the new-timer default and the cycle line. Bad config is a `ConfigError`, which the CLI reports
@@ -235,7 +236,9 @@ manual pause clears it, so it is never undone automatically. `tracked_time()` co
 timers (children whose master is in the list are skipped) and merges overlapping intervals; it
 drives every total.
 
-**Breaks** are ordinary timers with a break `kind`. The pomodoro rules live in `TimerService`:
+**Breaks** are ordinary timers with a break `kind`. In **free mode** (the default),
+`start_break()` starts an untimed `break` (stored as a short break) and pauses every running timer
+with `paused_by` set to it. In **pomodoro mode** the rules live in `TimerService` too:
 `start_break()` stops the current pomodoro (the newest active focus timer that isn't a master),
 picks `next_break_kind()`, and pauses everything else that's running with `paused_by` set to the
 break. That is a long break once `pomodoros_since_long_break()` (finished focus timers today since
@@ -326,7 +329,7 @@ Rules that matter:
 
 | Command | Notes |
 |---|---|
-| `start [NAME] [-m MIN] [-t TAG]… [-P CODE] [--sub \| --in REF]` | default `focus`, 25 min; `-m 0` = open-ended; `--sub`/`--in` start a child |
+| `start [NAME] [-m MIN] [-t TAG]… [-P CODE] [--sub \| --in REF]` | default `focus`, open-ended (25 min in pomodoro mode); `-m 0` = open-ended; `--sub`/`--in` start a child |
 | `pause` / `resume` / `stop` `[--id PREFIX \| --name NAME]` | default target: the newest timer the action applies to; `stop --all` |
 | `status [--id PREFIX \| --name NAME]` | every active timer as a tree, or `describe()` of one |
 | `log [--date YYYY-MM-DD \| --days N]` | local-day windows via `TimerService.day_bounds()` |

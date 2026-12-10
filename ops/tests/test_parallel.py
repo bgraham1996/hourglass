@@ -11,6 +11,7 @@ import uuid
 import pytest
 
 from app.cli import main
+from app.config import Settings
 from app.db import MIGRATIONS_DIR, open_database
 from app.repository import TimerRepository
 from app.service import TimerError, TimerService, tracked_time, tree_order
@@ -51,7 +52,9 @@ def repo(db, clock):
 
 @pytest.fixture
 def svc(repo):
-    return TimerService(repo)
+    # Pomodoro mode: the break rules tested here stop the current pomodoro. Free-mode
+    # breaks are in test_free_mode.py.
+    return TimerService(repo, Settings(pomodoro=True))
 
 
 def state(repo, timer) -> TimerState:
@@ -336,7 +339,8 @@ def test_tree_order(clock):
 # ---------------------------------------------------------------- CLI
 
 @pytest.fixture
-def run(tmp_path, clock, monkeypatch):
+def run(tmp_path, clock, monkeypatch, isolated_config):
+    isolated_config.write_text("[mode]\npomodoro = true\n")
     monkeypatch.setenv("TZ", "UTC")
     time.tzset()
     url = f"sqlite:///{tmp_path / 'cli.db'}"

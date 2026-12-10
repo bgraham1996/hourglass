@@ -277,7 +277,8 @@ class NewTimerScreen(ModalScreen[NewTimer | None]):
 
     BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
-    def __init__(self, default_minutes: float = DEFAULT_MINUTES, parent: Timer | None = None) -> None:
+    def __init__(self, default_minutes: float | None = DEFAULT_MINUTES,
+                 parent: Timer | None = None) -> None:
         super().__init__()
         self.default_minutes = default_minutes
         self.parent_timer = parent
@@ -293,7 +294,7 @@ class NewTimerScreen(ModalScreen[NewTimer | None]):
             yield Label("name", classes="field")
             yield Input(value="focus", placeholder="what are you working on?", id="name", compact=True)
             yield Label("minutes [dim](0 = open-ended)[/dim]", classes="field")
-            yield Input(value=f"{self.default_minutes:g}", placeholder="minutes",
+            yield Input(value=f"{self.default_minutes or 0:g}", placeholder="minutes",
                         type="number", id="minutes", compact=True)
             yield Label("project [dim](optional code)[/dim]", classes="field")
             inherit = f"blank = {parent.project}" if parent is not None and parent.project else "e.g. HG"
@@ -473,6 +474,7 @@ class HourglassApp(App[None]):
         self._countdown = self.query_one("#countdown", Digits)
         self._status = self.query_one("#status", Static)
         self._cycle = self.query_one("#cycle", Static)
+        self._cycle.display = self.service.settings.pomodoro  # the cycle only means something there
         self._progress = self.query_one("#progress", ProgressBar)
         self._today = self.query_one("#today", Static)
         self._timer_list = self.query_one("#timers", Static)
@@ -632,7 +634,8 @@ class HourglassApp(App[None]):
 
     def action_new(self) -> None:
         # Other timers keep running; an active break ends when the new timer starts.
-        self.push_screen(NewTimerScreen(self.service.settings.focus_minutes), self._start_from_dialog)
+        self.push_screen(NewTimerScreen(self.service.settings.default_focus_minutes),
+                         self._start_from_dialog)
 
     def action_new_child(self) -> None:
         master = self._master_for_child()
@@ -642,13 +645,15 @@ class HourglassApp(App[None]):
         if master.state is not TimerState.RUNNING:
             self.notify(f"'{escape(master.name)}' is paused — resume it first", severity="warning")
             return
-        self.push_screen(NewTimerScreen(self.service.settings.focus_minutes, parent=master),
+        self.push_screen(NewTimerScreen(self.service.settings.default_focus_minutes, parent=master),
                          lambda result: self._start_from_dialog(result, master.id))
 
     def action_take_break(self) -> None:
-        """Stop the active focus timer (if any) and start the next break (short or long)."""
+        """Take a break: everything running pauses until it ends. In pomodoro mode the
+        current pomodoro is stopped instead and the break is short or long."""
         if (timer := self._run(self.service.start_break)) is not None:
-            self.notify(f"{escape(timer.name).capitalize()} — {fmt_duration(timer.planned_duration)}")
+            length = "untimed" if timer.planned_duration is None else fmt_duration(timer.planned_duration)
+            self.notify(f"{escape(timer.name).capitalize()} — {length}")
             self._after_action(timer)
 
     def action_toggle_today(self) -> None:

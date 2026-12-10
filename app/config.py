@@ -1,8 +1,11 @@
-"""User settings: timer lengths, the pomodoro cycle and the TUI theme, from a TOML file.
+"""User settings: the mode, timer lengths, the pomodoro cycle and the TUI theme, from a TOML file.
 
     # ~/.config/hourglass/config.toml  (or $XDG_CONFIG_HOME/hourglass/, or $HOURGLASS_CONFIG)
+    [mode]
+    pomodoro = false          # true: 25-minute focus timers, short/long breaks, the cycle line
+
     [timers]
-    focus_minutes = 25        # default `start` length
+    focus_minutes = 25        # default `start` length (unset: open-ended, or 25 in pomodoro mode)
     short_break_minutes = 5
     long_break_minutes = 15
     long_break_every = 4      # finished focus timers per long break
@@ -25,8 +28,11 @@ from pathlib import Path
 CONFIG_ENV = "HOURGLASS_CONFIG"
 THEMES = ("hourglass", "terminal")  # [ui] theme values; app/tui.py maps them to Textual themes
 
+POMODORO_FOCUS_MINUTES = 25  # a classic pomodoro: the focus length in pomodoro mode when unset
+
 # Which [section] each Settings field lives in.
 SECTIONS = {
+    "mode": ("pomodoro",),
     "timers": ("focus_minutes", "short_break_minutes", "long_break_minutes", "long_break_every"),
     "ui": ("theme",),
 }
@@ -38,21 +44,40 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class Settings:
-    focus_minutes: float = 25
+    # None = not set: open-ended timers in free mode, POMODORO_FOCUS_MINUTES in pomodoro mode.
+    focus_minutes: float | None = None
     short_break_minutes: float = 5
     long_break_minutes: float = 15
     long_break_every: int = 4
     theme: str = "hourglass"
+    # Free mode (False) is plain time tracking; pomodoro mode adds the focus/break cycle.
+    pomodoro: bool = False
+
+    @property
+    def default_focus_minutes(self) -> float | None:
+        """The plan for a focus timer started without a length; None means open-ended."""
+        if self.focus_minutes is not None:
+            return self.focus_minutes
+        return POMODORO_FOCUS_MINUTES if self.pomodoro else None
 
     def to_toml(self) -> str:
         values = asdict(self)
         blocks = []
         for section, keys in SECTIONS.items():
-            blocks.append("\n".join([f"[{section}]", *(f"{k} = {_fmt(values[k])}" for k in keys)]))
+            lines = [f"[{section}]"]
+            for k in keys:
+                if values[k] is None:  # unset: show it commented out, so a copy stays unset
+                    lines.append(f"# {k} = {POMODORO_FOCUS_MINUTES}   "
+                                 "# unset: open-ended timers (25 in pomodoro mode)")
+                else:
+                    lines.append(f"{k} = {_fmt(values[k])}")
+            blocks.append("\n".join(lines))
         return "\n\n".join(blocks)
 
 
-def _fmt(value: float | str) -> str:
+def _fmt(value: float | str | bool) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
     if isinstance(value, str):
         return f'"{value}"'
     return str(int(value)) if float(value).is_integer() else str(value)
@@ -82,7 +107,7 @@ def parse_settings(data: Mapping, source: str = "config") -> Settings:
         expected = ", ".join(f"[{s}]" for s in SECTIONS)
         raise ConfigError(f"{source}: unknown section(s) {sorted(unknown_sections)}; expected {expected}")
 
-    values: dict[str, float | int | str] = {}
+    values: dict[str, float | int | str | bool] = {}
     for section, known in SECTIONS.items():
         table = data.get(section, {})
         if not isinstance(table, Mapping):
@@ -100,7 +125,10 @@ def parse_settings(data: Mapping, source: str = "config") -> Settings:
 def _check(source: str, section: str, key: str, value: object) -> None:
     where = f"{source}: {section}.{key}"
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    if key == "theme":
+    if key == "pomodoro":
+        if not isinstance(value, bool):
+            raise ConfigError(f"{where} must be true or false, got {value!r}")
+    elif key == "theme":
         if value not in THEMES:
             raise ConfigError(f"{where} must be one of {', '.join(map(repr, THEMES))}, got {value!r}")
     elif key == "long_break_every":
