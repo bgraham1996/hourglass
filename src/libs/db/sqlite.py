@@ -35,6 +35,8 @@ def open_connection(path: str | Path = ":memory:") -> sqlite3.Connection:
 class SQLiteDatabase:
     """`Database` implementation backed by a SQLite file (or `:memory:`)."""
 
+    dialect = "sqlite"
+
     def __init__(self, path: str | Path = ":memory:") -> None:
         self.path = str(path)
         self._conn = open_connection(self.path)

@@ -5,7 +5,7 @@
     sqlite:///relative/path.db      relative to the current directory
     sqlite:////absolute/path.db     absolute (note the 4th slash)
     sqlite:///~/data/app.db         home-relative (~ is expanded)
-    postgresql://user@host/dbname   Postgres (not implemented yet)
+    postgresql://user@host/dbname   Postgres (psycopg 3; any libpq URL, e.g. ?host=/socket/dir)
 
 The SQLite forms follow the SQLAlchemy convention so URLs are familiar and
 portable. Parent directories of a SQLite file are created on demand.
@@ -36,16 +36,18 @@ def sqlite_path(url: str) -> str:
     return str(Path(raw[1:]).expanduser())
 
 
-def connect(url: str) -> Database:
-    """Open the database the URL points at."""
+def connect(url: str, *, schema: str | None = None) -> Database:
+    """Open the database the URL points at. `schema` (Postgres only) sets the search_path."""
     scheme = urlsplit(url).scheme
     if scheme == "sqlite":
+        if schema is not None:
+            raise ValueError("a schema only applies to Postgres databases")
         path = sqlite_path(url)
         if path != MEMORY:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         return SQLiteDatabase(path)
     if scheme in ("postgresql", "postgres"):
-        raise NotImplementedError(
-            "Postgres backend not implemented yet (dev item: Postgres backend)"
-        )
+        from .postgres import PostgresDatabase  # lazy: psycopg is an optional extra
+
+        return PostgresDatabase(url, schema=schema)
     raise ValueError(f"unsupported database URL scheme {scheme!r} in {url!r}")

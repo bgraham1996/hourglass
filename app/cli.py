@@ -13,6 +13,7 @@
     hourglass projects     # project codes with timer counts and total time
     hourglass activity [--weeks N] [-P CODE] [-t TAG]   # GitHub-style heatmap of tracked time
     hourglass config       # effective settings (break lengths etc.) and the config file path
+    hourglass db info | init   # which database, and setting up a Postgres one
     hourglass tui          # live view (Textual)
     hourglass              # no command: the live view too (help if not on a terminal)
 
@@ -31,7 +32,8 @@ from collections.abc import Callable
 from typing import TextIO
 
 from app.config import ConfigError, config_path, load_settings
-from app.db import open_database
+from app.db import (DatabaseSetupError, database_info, database_url, init_database,
+                    open_database)
 from app.repository import TimerRepository
 from app.service import TimerError, TimerService, tracked_time, tree_order
 from timer import Timer, TimerKind, TimerState, normalise_project, utcnow
@@ -360,6 +362,47 @@ def cmd_config(svc: TimerService | None, args: argparse.Namespace, out: TextIO) 
     return 0
 
 
+def _masked(url: str) -> str:
+    from libs.db.postgres import mask_password
+
+    return mask_password(url)
+
+
+def cmd_db(svc: TimerService | None, args: argparse.Namespace, out: TextIO) -> int:
+    """`db info` / `db init`: open without migrating, then report or set up."""
+    url = args.db or database_url()
+    db = open_database(url, migrate_schema=False)
+    try:
+        if args.db_action == "init":
+            info = database_info(db)
+            applied = init_database(db)
+            where = f"schema {info.schema!r}" if info.schema else "the database"
+            if not applied:
+                print(f"hourglass is already set up in {where} (schema version {info.version})",
+                      file=out)
+            else:
+                names = ", ".join(f"{m.version:03d}_{m.name}" for m in applied)
+                verb = "upgraded" if info.initialised else "set up"
+                print(f"{verb} hourglass in {where}: applied {names}", file=out)
+            return 0
+        info = database_info(db)
+        print(f"backend   {info.backend}", file=out)
+        print(f"url       {_masked(url)}", file=out)
+        if info.schema is not None:
+            print(f"schema    {info.schema}", file=out)
+        if not info.initialised:
+            status = "not set up — run `hourglass db init`"
+        elif info.pending:
+            status = (f"schema version {info.version}, {len(info.pending)} migration(s) pending "
+                      "(applied on next use, or `hourglass db init`)")
+        else:
+            status = f"schema version {info.version}, up to date"
+        print(f"status    {status}", file=out)
+        return 0
+    finally:
+        db.close()
+
+
 def cmd_tui(svc: TimerService, args: argparse.Namespace, out: TextIO) -> int:
     from app.tui import run  # lazy: keep plain CLI commands from importing Textual
 
@@ -517,6 +560,16 @@ def build_parser() -> argparse.ArgumentParser:
     tp.add_argument("keys", nargs="*", metavar="KEY", help="which ones (default: all)")
     sub.add_parser("config", help="show effective settings and the config file path").set_defaults(
         func=cmd_config, needs_db=False)
+    p = sub.add_parser("db", help="show which database is in use, or set up a Postgres one",
+                       description="`info` shows the backend, URL (password masked), schema and "
+                                   "migration status. `init` sets hourglass up in a Postgres "
+                                   "database (opening one never creates anything) and refuses a "
+                                   "schema that already holds other tables. SQLite needs no init.")
+    dsub = p.add_subparsers(dest="db_action", metavar="<action>", required=True)
+    dsub.add_parser("info", help="backend, URL, schema and schema version")
+    dsub.add_parser("init", help="create or upgrade hourglass's tables")
+    p.set_defaults(func=cmd_db, needs_db=False)
+
     p = sub.add_parser("tui", help="open the live timer view")
     p.add_argument("--no-notify", action="store_true",
                    help="no desktop notification when a timer's plan is up")
@@ -543,10 +596,17 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], dt.datetime] = ut
     except ConfigError as exc:
         print(f"hourglass: {exc}", file=err)
         return 1
-    if not getattr(args, "needs_db", True):
-        return args.func(None, args, out)
-
-    db = open_database(args.db)
+    try:
+        if not getattr(args, "needs_db", True):
+            return args.func(None, args, out)
+        db = open_database(args.db)
+    except (ConfigError, DatabaseSetupError) as exc:
+        print(f"hourglass: {exc}", file=err)
+        return 1
+    except Exception as exc:  # can't connect, missing driver, failed migration, ...
+        url = args.db or database_url()
+        print(f"hourglass: can't use the database at {_masked(url)}: {exc}", file=err)
+        return 1
     try:
         svc = TimerService(TimerRepository(db, clock=clock), args.settings)
         return args.func(svc, args, out)

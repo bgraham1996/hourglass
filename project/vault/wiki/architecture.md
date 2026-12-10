@@ -85,6 +85,9 @@ model and the db library. Each layer has one job:
   action applies to), the 25-minute default, and turning invalid transitions into a `TimerError`
   for display. Pure helpers `tracked_time()`, `tree_order()` and `pomodoros_since_long_break()`
   are shared with the CLI and TUI. It runs SQL only through the repository.
+- **`src/libs/db/postgres.py`**: `PostgresDatabase` (psycopg 3), the second `Database` adapter;
+  see [[db-layer#Postgres (built 2026-12-10)]]. `app/db.py` holds the Postgres setup rules
+  (`init_database`, `DatabaseSetupError`, `database_info`) behind `hourglass db info|init`.
 - **`app/repository.py`**: `TimerRepository`. It owns every SQL statement and every conversion
   between a `Timer` and database rows. `TemplateRepository` does the same for `templates`.
 - **`app/activity.py`**: the heatmap, all pure: `daily_totals()` (tracked focus time per local

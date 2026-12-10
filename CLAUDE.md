@@ -11,9 +11,10 @@ Python 3.13 managed with [`uv`](https://docs.astral.sh/uv/). Run from inside thi
 ```bash
 uv sync             # create/refresh .venv and install deps
 uv run main.py      # ongoing project commands (doctor | add-lib | container | setup)
-uv run hourglass    # the hourglass CLI itself (start | break | pause | resume | stop | status | log | tags | projects | templates | activity | config | tui); also `uv run -m app`
+uv run hourglass    # the hourglass CLI itself (start | break | pause | resume | stop | status | log | tags | projects | templates | activity | db | config | tui); also `uv run -m app`
 uv run hourglass tui  # the live Textual TUI (app/tui.py)
-uv run pytest       # run tests
+uv run pytest       # run tests (Postgres ones skip without HOURGLASS_TEST_PG_URL)
+HOURGLASS_TEST_PG_URL=postgresql://… uv run --extra db pytest   # + Postgres, each test in a throwaway schema
 ```
 
 Packaged with hatchling: the `hourglass` script is `app.cli:main`, and `src/timer.py` and `src/libs/` are

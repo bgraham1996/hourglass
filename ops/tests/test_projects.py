@@ -179,3 +179,22 @@ def test_start_with_project(svc):
 def test_breaks_have_no_project(svc):
     svc.start("write", project="HG")
     assert svc.start_break().project is None
+
+
+def test_list_projects_counts_children_and_overlaps_once(repo, clock):
+    """`projects` uses tracked time: a same-project child is part of its master's time."""
+    master = Timer(name="session", project="HG", clock=clock)
+    master.start(); repo.save(master)
+    clock.advance(minutes=10)
+    child = Timer(name="review", project="HG", parent_id=master.id, clock=clock)
+    child.start(); repo.save(child)
+    other = Timer(name="ops bit", project="ops", parent_id=master.id, clock=clock)
+    other.start(); repo.save(other)
+    side = Timer(name="parallel", project="HG", clock=clock)   # unrelated, overlapping
+    side.start(); repo.save(side)
+    clock.advance(minutes=20)
+    for t in (child, other, side, master):
+        t.stop(); repo.save(t)
+    by_code = {p.code: p for p in repo.list_projects()}
+    assert by_code["HG"].elapsed == dt.timedelta(minutes=30) and by_code["HG"].timers == 3
+    assert by_code["ops"].elapsed == dt.timedelta(minutes=20)  # its master is another project's

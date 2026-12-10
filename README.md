@@ -157,10 +157,36 @@ point. Unknown keys and bad values are reported as errors rather than silently i
 - Times are stored in UTC and shown in local time. The schema is created and upgraded
   automatically on first run.
 
+### Postgres
+
+hourglass can also keep its data in Postgres (psycopg 3, in the `db` extra):
+
+```bash
+uv tool install --editable '.[db]'                    # the hourglass command, with the driver
+export HOURGLASS_DB_URL="postgresql://ben@host/work"   # or --db URL; any libpq URL works
+hourglass db info                                     # backend, URL (password masked), status
+hourglass db init                                     # create hourglass's tables (once)
+```
+
+Postgres is handled more carefully than SQLite, because it may be a shared database:
+
+- **Opening never creates anything.** Until `hourglass db init` has run, commands stop with a
+  message telling you to run it. After that, new migrations apply automatically, as with SQLite.
+- **`db init` refuses a schema that already has other tables** (it would mix hourglass's tables
+  in with someone else's). Point hourglass at a schema of its own, for now with
+  `?options=-csearch_path%3Dhourglass` on the URL (a `[database] schema` setting is next).
+- **Nothing is ever dropped**, and only hourglass's own tables are created or changed.
+- **No passwords in URLs if you can avoid it:** libpq's `~/.pgpass`, `PGPASSWORD` or
+  `PGSERVICE` work. Any password in a URL is masked in hourglass's output.
+
+The tables use native types (`UUID`, `TIMESTAMPTZ`, `BOOLEAN`, `JSONB`), so other tools can
+query them directly.
+
 ## Develop
 
 ```bash
-uv run pytest            # the whole suite (ops/tests/)
+uv run pytest            # the whole suite (ops/tests/); Postgres tests skip without a server
+HOURGLASS_TEST_PG_URL=postgresql://… uv run --extra db pytest   # also run them, each in a throwaway schema
 uv run main.py doctor    # scaffold health check (toolchain, venv, vault)
 ```
 
@@ -189,8 +215,8 @@ All in the Obsidian vault at `project/vault/`:
 ## Status
 
 Version 0.1.0. The CLI and TUI are working on SQLite, with break timers, configurable lengths and
-project codes, parallel timers, templates, an activity heatmap and an opt-in pomodoro mode. Next
-up (cycle 2): a Postgres backend, including targeting an existing database. The plan is in `project/vault/wiki/cycle-2-plan.md`.
+project codes, parallel timers, templates, an activity heatmap, an opt-in pomodoro mode and a Postgres backend. Next up (cycle 2): Postgres
+settings in the config file, with a dedicated schema for existing databases. The plan is in `project/vault/wiki/cycle-2-plan.md`.
 
 ## License
 

@@ -1,8 +1,7 @@
 """Contract tests for TimerRepository.
 
-The `db` fixture is parametrised by backend; only SQLite exists today. When the
-Postgres adapter lands, add a param that yields a migrated Postgres database
-(skipped unless a test-DB URL is configured) and every test here runs on both.
+The `db` fixture is parametrised by backend: SQLite always, Postgres when
+HOURGLASS_TEST_PG_URL is set (each test in a throwaway schema; see conftest.py).
 """
 
 from __future__ import annotations
@@ -30,8 +29,12 @@ class FakeClock:
         self.now += dt.timedelta(**kw)
 
 
-@pytest.fixture(params=["sqlite"])
+@pytest.fixture(params=["sqlite", "postgres"])
 def db(request):
+    """Every contract test runs on both backends; Postgres only with HOURGLASS_TEST_PG_URL."""
+    if request.param == "postgres":
+        yield request.getfixturevalue("pg_db")
+        return
     database = open_database("sqlite://")
     yield database
     database.close()

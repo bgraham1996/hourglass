@@ -11,11 +11,11 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Next in cycle 2: [[Postgres backend]], then [[Postgres - config and existing databases]]. Decisions are in [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
+- [ ] Last in cycle 2: [[Postgres - config and existing databases]]. Decisions are in [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
 
 ## Next (cycle 2, in build order)
 
-- [ ] [[Postgres backend]] → [[Postgres - config and existing databases]]
+- [ ] [[Postgres - config and existing databases]]
 
 ## Later
 
@@ -23,6 +23,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] [[Postgres backend]] — 2026-12-10
 - [x] [[Activity heatmap]] — 2026-12-10
 - [x] [[Timer templates]] — 2026-12-10
 - [x] [[Free mode - pomodoro opt-in]] — 2026-12-10

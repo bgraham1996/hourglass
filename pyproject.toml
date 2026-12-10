@@ -31,7 +31,9 @@ sources = {"src" = ""}
 [project.optional-dependencies]
 ux = ["rich>=13.0", "questionary>=2.0"]
 servers = ["fastapi>=0.115", "uvicorn>=0.30"]
-db = ["psycopg2-binary>=2.9"]
+db = [
+    "psycopg[binary]>=3.2",
+]
 
 [dependency-groups]
 dev = ["pytest>=8.0"]

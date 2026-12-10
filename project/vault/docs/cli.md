@@ -36,6 +36,7 @@ Inside the project, `uv run hourglass …` or `hourglass …` also work without 
 | `activity [--weeks N] [-P CODE] [-t TAG]` | A GitHub-style heatmap: one cell per day (Mon–Sun rows, weeks across, as many as fit up to 52), shaded by tracked focus time — none, <1h, <3h, <5h, 5h+ (`[activity] thresholds`). Then the total, active days, average per active day, current/longest streak and best day. Squares in the terminal's yellow on a terminal; `·░▒▓█` when piped. |
 | `projects` | Every project code with its timer count, total running time and last use, most recent first. |
 | `config` | The settings in effect (mode, focus/break lengths, long-break cycle, theme) and the config file path. The output is itself a valid config file. |
+| `db info` / `db init` | `info`: backend, URL (password masked), schema, schema version and pending migrations. `init`: set hourglass up in a Postgres database (refuses a schema with other tables in it); SQLite sets itself up. |
 | `tui` | Open the live view — see [[docs/tui|TUI]]. Plain `hourglass` with no command does the same on a terminal; when output is piped it prints help instead. |
 
 **Project codes** are one free-text code per timer, separate from tags: tags describe the kind of
@@ -127,5 +128,9 @@ exit 1). `-m` still overrides a single timer.
 - Default: `~/.local/share/hourglass/hourglass.db` (or `$XDG_DATA_HOME/hourglass/`).
 - Override with `HOURGLASS_DB_URL` or `--db URL`, e.g. `--db sqlite:///scratch.db`.
 - Times are stored in UTC and shown in local time.
+- **Postgres:** `--db postgresql://user@host/db` (install with `uv tool install --editable '.[db]'`).
+  Run `hourglass db init` once first: opening a Postgres database never creates anything, and
+  `init` refuses a schema that already holds other tables. `hourglass db info` shows the backend,
+  the URL (password masked), the schema and the schema version.
 
 Errors print to stderr as `hourglass: …` with exit code 1.

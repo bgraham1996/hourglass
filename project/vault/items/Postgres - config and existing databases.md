@@ -27,7 +27,7 @@ Choose the database in `config.toml`, and point hourglass safely at an **existin
   - The repository SQL doesn't change at all.
   - Other systems read `hourglass.timers` and so on.
   - The schema name is validated as an identifier and quoted. It's never interpolated raw.
-- [ ] **Safety on first contact:**
+- [x] **Safety on first contact:** done early, with [[Postgres backend]] (`DatabaseSetupError`, `init_database()`, `hourglass db init|info`). Still to do from this list: `db migrate --dry-run`.
   - [ ] Never auto-create anything in a Postgres database on open. `hourglass db init` creates the schema (`CREATE SCHEMA IF NOT EXISTS`) and applies the migrations. After that, opening auto-migrates as SQLite does.
   - [ ] Refuse to run if the target schema already has tables but no `schema_version` table. That's someone else's schema, so stop with a clear error.
   - [ ] Migrations only create or alter objects inside the hourglass schema. Never `DROP`, and never touch `public`.

@@ -9,7 +9,7 @@ tags: [design, architecture, db]
 
 *Design for hourglass persistence: SQLite first, with a clean path to Postgres later.*
 
-Status: **cycle 1 complete (SQLite)** — `Database` protocol, `connect(url)`, migration runner, initial schema and `TimerRepository` are built. Postgres backend (cycle 2) remains. Work is tracked as dev items (see
+Status: **SQLite and Postgres both built.** Cycle 1: `Database` protocol, `connect(url)`, migration runner, schema and `TimerRepository`. Cycle 2 (2026-12-10): `PostgresDatabase` (psycopg 3), per-dialect migrations, `hourglass db init`. Config-file settings for Postgres remain ([[Postgres - config and existing databases]]). Work is tracked as dev items (see
 [[#Work items]]).
 
 ## Goals
@@ -179,5 +179,32 @@ Build order:
 4. ✅ [[DB protocol and connect-by-URL]]
 5. ✅ [[Schema and migration runner]]
 6. ✅ [[TimerRepository]]
-7. [[Postgres backend]] (cycle 2)
+7. ✅ [[Postgres backend]] (cycle 2)
 8. [[Postgres - config and existing databases]] (cycle 2): `[database]` config, a dedicated Postgres schema for existing databases, `hourglass db init`. See [[cycle-2-plan]].
+
+## Postgres (built 2026-12-10)
+
+- **Adapter:** `src/libs/db/postgres.py`, `PostgresDatabase(url, schema=None)` on psycopg 3 with
+  `autocommit=True` and `dict_row`. `translate()` turns `:name` into `%(name)s` (and `?` into `%s`),
+  skipping string literals, quoted identifiers, comments and `::casts`, and doubles literal `%`.
+  `transaction()` matches SQLite's: explicit `BEGIN`/`COMMIT`/`ROLLBACK`, and nested blocks join the
+  outer one. `schema=` runs `SET search_path TO "<schema>"` (the name is validated, then quoted).
+  `connect(url, schema=)` imports it lazily, so psycopg stays an optional extra (`db`).
+- **Types:** Postgres uses native `UUID`, `TIMESTAMPTZ`, `BOOLEAN` and `JSONB`. The repository
+  still sends ISO strings and UUID text (Postgres casts them on the way in), and its readers
+  (`from_db_ts`, `_uuid`, the tags decoding) accept both SQLite's TEXT and the driver's
+  `datetime`/`UUID`/list. Flags are written as Python bools (1/0 in SQLite).
+- **Migrations per dialect:** SQLite keeps `app/migrations/00N_*.sql`. Postgres starts at
+  `app/migrations/postgres/005_baseline.sql`, the whole schema in one file, numbered so versions
+  line up. From 006 on, every migration needs a file in both folders. `app/db.py`
+  `migrations_dir(db)` picks the folder by `db.dialect`.
+- **Setup safety (`app/db.py`):** `open_database()` never creates anything in Postgres. If
+  `schema_version` is missing (`to_regclass`), it raises `DatabaseSetupError` pointing at `db init`.
+  `init_database()` refuses a schema that already has tables but no `schema_version`. Migrations
+  only add things.
+- **Tests:** the repository contract tests are parametrised over `sqlite` and `postgres`.
+  `ops/tests/test_postgres.py` covers translation, the adapter, setup safety, native types, the CLI
+  and the app's features end to end. Postgres runs only with `HOURGLASS_TEST_PG_URL` (`uv run
+  --extra db pytest`). Each test gets its own uniquely named schema (`conftest.py` `pg_schema`),
+  dropped afterwards, so only that schema is ever touched.
+

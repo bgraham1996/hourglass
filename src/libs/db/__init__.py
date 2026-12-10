@@ -6,7 +6,8 @@
 - `migrate(db, dir)` — apply pending `NNN_name.sql` migrations, tracked in `schema_version`
   (`migrate.py`).
 
-A Postgres adapter slots in next to `sqlite.py` and gets wired into `connect`.
+- `PostgresDatabase` — psycopg 3 adapter (`postgres.py`), imported lazily by `connect` so the
+  `db` extra stays optional.
 """
 
 from .base import Database, Params, Row

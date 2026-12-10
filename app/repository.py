@@ -39,8 +39,14 @@ def to_db_ts(value: dt.datetime) -> str:
     return value.astimezone(dt.UTC).isoformat(timespec="microseconds")
 
 
-def from_db_ts(value: str | None) -> dt.datetime | None:
-    return None if value is None else dt.datetime.fromisoformat(value).astimezone(dt.UTC)
+def from_db_ts(value: str | dt.datetime | None) -> dt.datetime | None:
+    """Stored timestamp -> aware UTC datetime. SQLite gives TEXT; Postgres (TIMESTAMPTZ)
+    gives a datetime already."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = dt.datetime.fromisoformat(value)
+    return value.astimezone(dt.UTC)
 
 
 def _seconds(value: dt.timedelta | None) -> int | None:
@@ -51,8 +57,24 @@ def _id(value: UUID | None) -> str | None:
     return None if value is None else str(value)
 
 
-def _uuid(value: str | None) -> UUID | None:
-    return None if value is None else UUID(value)
+def _union(spans: list[tuple[dt.datetime, dt.datetime]]) -> dt.timedelta:
+    """Total length of `spans`, counting overlaps once."""
+    total, cur_start, cur_end = dt.timedelta(), None, None
+    for start, end in sorted(spans):
+        if cur_end is None or start > cur_end:
+            if cur_end is not None:
+                total += cur_end - cur_start
+            cur_start, cur_end = start, end
+        else:
+            cur_end = max(cur_end, end)
+    return total + (cur_end - cur_start if cur_end is not None else dt.timedelta())
+
+
+def _uuid(value: str | UUID | None) -> UUID | None:
+    """Stored id -> UUID. SQLite gives TEXT; Postgres (UUID columns) gives a UUID already."""
+    if value is None or isinstance(value, UUID):
+        return value
+    return UUID(value)
 
 
 @dataclass(frozen=True)
@@ -234,7 +256,7 @@ class TimerRepository:
             """,
             {"start": to_db_ts(start), "end": to_db_ts(end)},
         )
-        return [SegmentRow(UUID(r["timer_id"]), _uuid(r["parent_id"]), TimerKind(r["kind"]),
+        return [SegmentRow(_uuid(r["timer_id"]), _uuid(r["parent_id"]), TimerKind(r["kind"]),
                            r["project_code"], from_db_ts(r["started_at"]), from_db_ts(r["ended_at"]))
                 for r in rows]
 
@@ -242,37 +264,43 @@ class TimerRepository:
         rows = self.db.query(
             "SELECT tt.timer_id FROM timer_tags tt JOIN tags g ON g.id = tt.tag_id "
             "WHERE g.name = :name", {"name": tag.strip()})
-        return {UUID(r["timer_id"]) for r in rows}
+        return {_uuid(r["timer_id"]) for r in rows}
 
     def list_tags(self) -> list[str]:
         return [r["name"] for r in self.db.query("SELECT name FROM tags ORDER BY name")]
 
     def list_projects(self) -> list[ProjectSummary]:
-        """Every project code with its timer count and total running time, most recently used first.
+        """Every project code with its timer count and tracked time, most recently used first.
 
-        One query over projects → timers → segments; durations are summed here rather
-        than in SQL because timestamps are TEXT (portable, but no date arithmetic).
+        Tracked time follows `tracked_time` (app/service.py): a child whose master is in
+        the same project is part of the master's time, and overlapping timers count once.
+        One query over projects → timers → segments; durations are worked out here
+        rather than in SQL because SQLite timestamps are TEXT.
         """
         rows = self.db.query(
             """
-            SELECT p.code, p.name, t.id AS timer_id, s.started_at, s.ended_at
+            SELECT p.code, p.name, t.id AS timer_id, s.started_at, s.ended_at,
+                   m.project_code AS master_project
             FROM projects p
             LEFT JOIN timers t ON t.project_code = p.code
+            LEFT JOIN timers m ON m.id = t.parent_id
             LEFT JOIN timer_segments s ON s.timer_id = t.id
             """
         )
         now = self.clock()
         info: dict[str, dict] = {}
         for r in rows:
-            p = info.setdefault(r["code"], {"name": r["name"], "timers": set(),
-                                            "elapsed": dt.timedelta(), "last": None})
+            p = info.setdefault(r["code"], {"name": r["name"], "timers": set(), "spans": [],
+                                            "last": None})
             if r["timer_id"] is not None:
                 p["timers"].add(r["timer_id"])
-            if r["started_at"] is not None:
-                seg = Segment(from_db_ts(r["started_at"]), from_db_ts(r["ended_at"]))
-                p["elapsed"] += seg.duration(now)
-                p["last"] = max(filter(None, (p["last"], seg.started_at)))
-        summaries = [ProjectSummary(code, p["name"], len(p["timers"]), p["elapsed"], p["last"])
+            if r["started_at"] is None:
+                continue
+            start = from_db_ts(r["started_at"])
+            p["last"] = max(filter(None, (p["last"], start)))
+            if r["master_project"] != r["code"]:  # inside a same-project master: already counted
+                p["spans"].append((start, from_db_ts(r["ended_at"]) or now))
+        summaries = [ProjectSummary(code, p["name"], len(p["timers"]), _union(p["spans"]), p["last"])
                      for code, p in info.items()]
         # Most recently used first; never-used codes last, alphabetically.
         return sorted(summaries, key=lambda s: (s.last_used is None,
@@ -302,7 +330,7 @@ class TimerRepository:
             name=row["name"],
             tags=tags,
             planned_duration=None if planned is None else dt.timedelta(seconds=planned),
-            id=UUID(tid),
+            id=_uuid(tid),
             state=TimerState(row["state"]),
             segments=segments,
             ended_at=from_db_ts(row["ended_at"]),
@@ -361,7 +389,7 @@ class TemplateRepository:
                     "tags": json.dumps(list(template.tags)),
                     "project": template.project,
                     "kind": template.kind,
-                    "child": int(template.child),
+                    "child": template.child,  # a bool: 1/0 in SQLite, BOOLEAN in Postgres
                     "quick_key": template.quick_key,
                 },
             )
@@ -376,7 +404,8 @@ class TemplateRepository:
             key=row["key"],
             name=row["name"],
             minutes=None if seconds is None else seconds / 60,
-            tags=tuple(json.loads(row["tags"])),
+            # SQLite stores JSON TEXT; Postgres JSONB comes back already decoded.
+            tags=tuple(json.loads(row["tags"]) if isinstance(row["tags"], str) else row["tags"]),
             project=row["project_code"],
             kind=row["kind"],
             child=bool(row["child"]),

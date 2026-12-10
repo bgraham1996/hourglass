@@ -53,9 +53,19 @@ def test_connect_memory():
 
 
 @pytest.mark.parametrize("url", ["postgresql://u@localhost/db", "postgres://u@localhost/db"])
-def test_postgres_not_implemented_yet(url):
-    with pytest.raises(NotImplementedError):
-        connect(url)
+def test_postgres_urls_go_to_the_postgres_adapter(url, monkeypatch):
+    """Dispatch only: a stand-in adapter, so no test ever connects to a real server here."""
+    import libs.db.postgres as pg
+
+    opened = []
+
+    class FakeAdapter:
+        def __init__(self, url, *, schema=None):
+            opened.append((url, schema))
+
+    monkeypatch.setattr(pg, "PostgresDatabase", FakeAdapter)
+    assert isinstance(connect(url, schema="hg"), FakeAdapter)
+    assert opened == [(url, "hg")]
 
 
 @pytest.mark.parametrize("url", ["mysql://u@h/db", "app.db", ""])
