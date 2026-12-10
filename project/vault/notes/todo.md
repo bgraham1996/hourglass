@@ -11,17 +11,21 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Cycle 2 is complete ([[cycle-2-plan]]). Next: use it for a while, then plan cycle 3 (ideas: flow auto-advance, checking project codes against an external table, a template dropdown in the new-timer dialog). Decisions are in [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
+- [ ] Pick cycle 3's scope and answer the questions in [[cycle-3-plan#Open questions (for Ben)]]
 
-## Next (cycle 2, in build order)
+## Cycle 3 (proposed, in build order)
 
-
-## Later
-
-- [ ] [[Break timers]] follow-up: opt-in "flow" auto-advance
+- [ ] [[Edit history]]
+- [ ] [[Project names and archiving]]
+- [ ] [[Reports and export]]
+- [ ] [[TUI help and discoverability]]
+- [ ] [[Template picker in the new-timer dialog]]
+- [ ] [[Flow mode]]
+- [ ] [[External project codes]]
 
 ## Done
 
+- [x] [[Break timers]] follow-up: opt-in "flow" auto-advance (became [[Flow mode]], cycle 3) — 2026-12-10
 - [x] [[Postgres - config and existing databases]] — 2026-12-10
 - [x] [[Postgres backend]] — 2026-12-10
 - [x] [[Activity heatmap]] — 2026-12-10

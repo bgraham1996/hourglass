@@ -11,6 +11,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 - `wiki/design.md` — architecture & decisions (engineering-facing)
   - [[architecture]] — how it works under the hood, with diagrams
   - [[db-layer]] — DB layer design (SQLite now, Postgres later)
+  - [[cycle-3-plan]] — cycle 3 proposal: edit history, reports and export, project names, TUI help, flow mode, external project codes
   - [[cycle-2-plan]] — the cycle 2 plan: parallel timers, templates, project codes, heatmap, Postgres
 - `notes/todo.md` — the live working list
 
@@ -21,6 +22,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-10 — Cycle 3 proposed: [[cycle-3-plan]] and 7 Backlog dev items (awaiting Ben's picks)
 - 2026-12-10 — Status report: [[status-2026-12-10]]
 - 2026-12-10 — [[Postgres - config and existing databases]]: `[database]` settings, an `hourglass` schema, `db migrate`/`db copy`, a `timer_log` view. **Cycle 2 complete** ([[cycle-2-plan]])
 - 2026-12-10 — [[Postgres backend]]: psycopg 3 adapter, native-typed schema, `hourglass db info|init` with first-contact safety
