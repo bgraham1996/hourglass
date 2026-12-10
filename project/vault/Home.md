@@ -21,6 +21,7 @@ Map of content for **hourglass**'s vault — its project-management and document
 
 ## Recent work
 
+- 2026-12-10 — Status report: [[status-2026-12-10]]
 - 2026-12-10 — [[Postgres - config and existing databases]]: `[database]` settings, an `hourglass` schema, `db migrate`/`db copy`, a `timer_log` view. **Cycle 2 complete** ([[cycle-2-plan]])
 - 2026-12-10 — [[Postgres backend]]: psycopg 3 adapter, native-typed schema, `hourglass db info|init` with first-contact safety
 - 2026-12-10 — [[Activity heatmap]]: `hourglass activity` and the TUI's `a` screen, with streaks and a per-day project split
