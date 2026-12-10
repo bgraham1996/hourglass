@@ -13,7 +13,8 @@
     hourglass projects     # project codes with timer counts and total time
     hourglass activity [--weeks N] [-P CODE] [-t TAG]   # GitHub-style heatmap of tracked time
     hourglass config       # effective settings (break lengths etc.) and the config file path
-    hourglass db info | init   # which database, and setting up a Postgres one
+    hourglass db info | init | migrate [--dry-run] | copy --to URL
+                           # which database; set up / upgrade Postgres; move your history
     hourglass tui          # live view (Textual)
     hourglass              # no command: the live view too (help if not on a terminal)
 
@@ -32,8 +33,8 @@ from collections.abc import Callable
 from typing import TextIO
 
 from app.config import ConfigError, config_path, load_settings
-from app.db import (DatabaseSetupError, database_info, database_url, init_database,
-                    open_database)
+from app.db import (DB_URL_ENV, DatabaseSetupError, copy_database, database_info, database_url,
+                    init_database, open_database, pending_migrations)
 from app.repository import TimerRepository
 from app.service import TimerError, TimerService, tracked_time, tree_order
 from timer import Timer, TimerKind, TimerState, normalise_project, utcnow
@@ -358,7 +359,14 @@ def cmd_config(svc: TimerService | None, args: argparse.Namespace, out: TextIO) 
     path = config_path()
     note = "" if path.exists() else "  (not found — using defaults)"
     print(f"# config file: {path}{note}", file=out)
-    print(args.settings.to_toml(), file=out)
+    text = args.settings.to_toml()
+    url = args.settings.url
+    if url and _masked(url) != url:
+        # Never echo a password; say where it should live instead.
+        text = text.replace(url, _masked(url))
+        print("# warning: [database] url contains a password (masked below). Prefer ~/.pgpass, "
+              "PGPASSWORD or PGSERVICE, which libpq reads for you.", file=out)
+    print(text, file=out)
     return 0
 
 
@@ -368,11 +376,49 @@ def _masked(url: str) -> str:
     return mask_password(url)
 
 
+def _url_source(args: argparse.Namespace) -> str:
+    import os
+
+    if args.db:
+        return "--db"
+    if os.environ.get(DB_URL_ENV):
+        return DB_URL_ENV
+    return "config [database] url" if args.settings.url else "default"
+
+
 def cmd_db(svc: TimerService | None, args: argparse.Namespace, out: TextIO) -> int:
-    """`db info` / `db init`: open without migrating, then report or set up."""
-    url = args.db or database_url()
-    db = open_database(url, migrate_schema=False)
+    """`db info | init | migrate | copy`: open without migrating, then report or act."""
+    url = args.db or database_url(settings=args.settings)
+    db = open_database(url, migrate_schema=False, settings=args.settings)
     try:
+        if args.db_action == "migrate":
+            pending = pending_migrations(db)
+            if not pending:
+                print("nothing to migrate: the schema is up to date", file=out)
+                return 0
+            if args.dry_run:
+                for m in pending:
+                    print(f"-- would apply {m.version:03d}_{m.name}", file=out)
+                    for statement in m.statements():
+                        print(statement + ("" if statement.endswith(";") else ";"), file=out)
+                return 0
+            from app.db import is_initialised
+
+            if not is_initialised(db):
+                raise DatabaseSetupError("hourglass isn't set up here yet — run `hourglass db init`")
+            applied = init_database(db)
+            print("applied " + ", ".join(f"{m.version:03d}_{m.name}" for m in applied), file=out)
+            return 0
+        if args.db_action == "copy":
+            target = open_database(args.to, migrate_schema=False, settings=args.settings,
+                                   schema=args.to_schema)
+            try:
+                copied = copy_database(db, target)
+            finally:
+                target.close()
+            summary = ", ".join(f"{n} {table}" for table, n in copied.items())
+            print(f"copied {summary} to {_masked(args.to)}", file=out)
+            return 0
         if args.db_action == "init":
             info = database_info(db)
             applied = init_database(db)
@@ -387,9 +433,12 @@ def cmd_db(svc: TimerService | None, args: argparse.Namespace, out: TextIO) -> i
             return 0
         info = database_info(db)
         print(f"backend   {info.backend}", file=out)
-        print(f"url       {_masked(url)}", file=out)
+        print(f"url       {_masked(url)}  ({_url_source(args)})", file=out)
         if info.schema is not None:
-            print(f"schema    {info.schema}", file=out)
+            from app.db import current_schema
+
+            missing = "" if current_schema(db) else "  (doesn't exist yet: `db init` creates it)"
+            print(f"schema    {info.schema}{missing}", file=out)
         if not info.initialised:
             status = "not set up — run `hourglass db init`"
         elif info.pending:
@@ -567,7 +616,18 @@ def build_parser() -> argparse.ArgumentParser:
                                    "schema that already holds other tables. SQLite needs no init.")
     dsub = p.add_subparsers(dest="db_action", metavar="<action>", required=True)
     dsub.add_parser("info", help="backend, URL, schema and schema version")
-    dsub.add_parser("init", help="create or upgrade hourglass's tables")
+    dsub.add_parser("init", help="create (or upgrade) hourglass's schema and tables")
+    dp = dsub.add_parser("migrate", help="apply pending migrations (they also apply on next use)")
+    dp.add_argument("--dry-run", action="store_true", help="print the SQL instead of running it")
+    dp = dsub.add_parser("copy", help="copy everything into another (initialised, empty) database",
+                         description="Copy all timers, segments, tags, projects and templates from "
+                                     "the current database into another one, e.g. your SQLite "
+                                     "history into Postgres. The target is set up if needed "
+                                     "(like `db init`) and must hold no hourglass data yet. The "
+                                     "source is unchanged.")
+    dp.add_argument("--to", required=True, metavar="URL", help="the target database URL")
+    dp.add_argument("--to-schema", metavar="NAME",
+                    help="Postgres target schema (default: [database] schema, i.e. hourglass)")
     p.set_defaults(func=cmd_db, needs_db=False)
 
     p = sub.add_parser("tui", help="open the live timer view")
@@ -599,12 +659,12 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], dt.datetime] = ut
     try:
         if not getattr(args, "needs_db", True):
             return args.func(None, args, out)
-        db = open_database(args.db)
+        db = open_database(args.db, settings=args.settings)
     except (ConfigError, DatabaseSetupError) as exc:
         print(f"hourglass: {exc}", file=err)
         return 1
     except Exception as exc:  # can't connect, missing driver, failed migration, ...
-        url = args.db or database_url()
+        url = args.db or database_url(settings=args.settings)
         print(f"hourglass: can't use the database at {_masked(url)}: {exc}", file=err)
         return 1
     try:

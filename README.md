@@ -162,25 +162,40 @@ point. Unknown keys and bad values are reported as errors rather than silently i
 hourglass can also keep its data in Postgres (psycopg 3, in the `db` extra):
 
 ```bash
-uv tool install --editable '.[db]'                    # the hourglass command, with the driver
-export HOURGLASS_DB_URL="postgresql://ben@host/work"   # or --db URL; any libpq URL works
-hourglass db info                                     # backend, URL (password masked), status
-hourglass db init                                     # create hourglass's tables (once)
+uv tool install --editable '.[db]'      # the hourglass command, with the driver
+hourglass db info                       # backend, URL (password masked), schema, status
+hourglass db init                       # create the hourglass schema and its tables (once)
+hourglass --db sqlite:///$HOME/.local/share/hourglass/hourglass.db db copy --to postgresql://ben@host/work
+                                        # bring your existing SQLite history across
+```
+
+Point hourglass at the database in the config file (or with `HOURGLASS_DB_URL` / `--db`, which win):
+
+```toml
+[database]
+url = "postgresql://ben@host/work"   # any libpq URL; unset = the local SQLite file
+schema = "hourglass"                 # Postgres: hourglass's own schema (the default)
 ```
 
 Postgres is handled more carefully than SQLite, because it may be a shared database:
 
 - **Opening never creates anything.** Until `hourglass db init` has run, commands stop with a
   message telling you to run it. After that, new migrations apply automatically, as with SQLite.
-- **`db init` refuses a schema that already has other tables** (it would mix hourglass's tables
-  in with someone else's). Point hourglass at a schema of its own, for now with
-  `?options=-csearch_path%3Dhourglass` on the URL (a `[database] schema` setting is next).
+- **Everything lives in its own schema** (`[database] schema`, default `hourglass`), so
+  hourglass's tables (`timers`, `tags`, …) never collide with yours in `public`. `db init` creates
+  the schema, and refuses one that already holds tables that aren't hourglass's.
 - **Nothing is ever dropped**, and only hourglass's own tables are created or changed.
 - **No passwords in URLs if you can avoid it:** libpq's `~/.pgpass`, `PGPASSWORD` or
   `PGSERVICE` work. Any password in a URL is masked in hourglass's output.
 
-The tables use native types (`UUID`, `TIMESTAMPTZ`, `BOOLEAN`, `JSONB`), so other tools can
-query them directly.
+- **`db migrate --dry-run`** prints the SQL of pending migrations without running it.
+- **`db copy --to URL`** copies everything (timers, segments, tags, projects, templates) into an
+  empty database, setting it up first; the source is unchanged. It works in either direction.
+
+The tables use native types (`UUID`, `TIMESTAMPTZ`, `BOOLEAN`, `JSONB`). For other tools there's a
+read-only view with one row per timer, `hourglass.timer_log` (id, name, kind, state, project_code,
+parent_id, started_at, ended_at, planned_seconds, running_seconds, tags), e.g.
+`SELECT project_code, sum(running_seconds) / 3600.0 FROM hourglass.timer_log GROUP BY 1`.
 
 ## Develop
 
@@ -215,8 +230,8 @@ All in the Obsidian vault at `project/vault/`:
 ## Status
 
 Version 0.1.0. The CLI and TUI are working on SQLite, with break timers, configurable lengths and
-project codes, parallel timers, templates, an activity heatmap, an opt-in pomodoro mode and a Postgres backend. Next up (cycle 2): Postgres
-settings in the config file, with a dedicated schema for existing databases. The plan is in `project/vault/wiki/cycle-2-plan.md`.
+project codes, parallel timers, templates, an activity heatmap, an opt-in pomodoro mode and a Postgres backend that can live in an existing database. That
+completes cycle 2; see `project/vault/wiki/cycle-2-plan.md`. The plan is in `project/vault/wiki/cycle-2-plan.md`.
 
 ## License
 

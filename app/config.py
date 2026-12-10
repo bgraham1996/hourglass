@@ -16,6 +16,10 @@
     [activity]
     thresholds = [1, 3, 5]    # hours/day where the heatmap steps up a shade
 
+    [database]
+    url = "postgresql://ben@host/work"   # default: the local SQLite file
+    schema = "hourglass"                 # Postgres only: where hourglass's tables live
+
     [templates.deep]          # default templates (see app/templates.py); any number
     name = "deep work"
     minutes = 90
@@ -27,6 +31,7 @@ values are errors (so a typo doesn't silently fall back to a default).
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
@@ -47,7 +52,17 @@ SECTIONS = {
     "timers": ("focus_minutes", "short_break_minutes", "long_break_minutes", "long_break_every"),
     "ui": ("theme",),
     "activity": ("thresholds",),
+    "database": ("url", "schema"),
 }
+
+# How an unset (None) setting is shown by `to_toml`: commented out, so a copy stays unset.
+UNSET_LINES = {
+    "focus_minutes": f"# focus_minutes = {POMODORO_FOCUS_MINUTES}   "
+                     "# unset: open-ended timers (25 in pomodoro mode)",
+    "url": '# url = "postgresql://user@host/dbname"   '
+           "# unset: the local SQLite file (or HOURGLASS_DB_URL / --db)",
+}
+SCHEMA_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 
 
 class ConfigError(Exception):
@@ -67,6 +82,11 @@ class Settings:
     # Heatmap shades: a day with tracked time below thresholds[0] hours is level 1, below
     # [1] level 2, below [2] level 3, anything more level 4 (0 = nothing tracked).
     thresholds: tuple[float, ...] = (1, 3, 5)
+    # [database]: which database (None = HOURGLASS_DB_URL or the SQLite default; --db and
+    # HOURGLASS_DB_URL win over this) and, for Postgres, the schema hourglass keeps its
+    # tables in, so they never mix with other tables in a shared database.
+    url: str | None = None
+    schema: str = "hourglass"
     # Default templates from [templates.<key>] tables, sorted by key (read-only here;
     # templates created from hourglass live in the database).
     templates: tuple[Template, ...] = field(default=())
@@ -85,8 +105,7 @@ class Settings:
             lines = [f"[{section}]"]
             for k in keys:
                 if values[k] is None:  # unset: show it commented out, so a copy stays unset
-                    lines.append(f"# {k} = {POMODORO_FOCUS_MINUTES}   "
-                                 "# unset: open-ended timers (25 in pomodoro mode)")
+                    lines.append(UNSET_LINES[k])
                 else:
                     lines.append(f"{k} = {_fmt(values[k])}")
             blocks.append("\n".join(lines))
@@ -158,7 +177,15 @@ def _parse_templates(table: object, source: str) -> tuple[Template, ...]:
 def _check(source: str, section: str, key: str, value: object) -> None:
     where = f"{source}: {section}.{key}"
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    if key == "thresholds":
+    if key == "url":
+        if not (isinstance(value, str) and value.split("://", 1)[0] in
+                ("sqlite", "postgresql", "postgres")):
+            raise ConfigError(f"{where} must be a sqlite:// or postgresql:// URL, got {value!r}")
+    elif key == "schema":
+        if not (isinstance(value, str) and SCHEMA_RE.match(value)):
+            raise ConfigError(f"{where} must be a plain schema name (letters, digits, _), "
+                              f"got {value!r}")
+    elif key == "thresholds":
         numbers = isinstance(value, list) and all(
             isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)
         if not (numbers and len(value) == 3 and 0 < value[0] < value[1] < value[2]):

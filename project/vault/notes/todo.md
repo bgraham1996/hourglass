@@ -11,11 +11,10 @@ tags: [todo, working]
 
 ## Now
 
-- [ ] Last in cycle 2: [[Postgres - config and existing databases]]. Decisions are in [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
+- [ ] Cycle 2 is complete ([[cycle-2-plan]]). Next: use it for a while, then plan cycle 3 (ideas: flow auto-advance, checking project codes against an external table, a template dropdown in the new-timer dialog). Decisions are in [[cycle-2-plan#Decisions (answered by Ben, 2026-12-09)]]
 
 ## Next (cycle 2, in build order)
 
-- [ ] [[Postgres - config and existing databases]]
 
 ## Later
 
@@ -23,6 +22,7 @@ tags: [todo, working]
 
 ## Done
 
+- [x] [[Postgres - config and existing databases]] — 2026-12-10
 - [x] [[Postgres backend]] — 2026-12-10
 - [x] [[Activity heatmap]] — 2026-12-10
 - [x] [[Timer templates]] — 2026-12-10

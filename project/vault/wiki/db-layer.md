@@ -9,7 +9,7 @@ tags: [design, architecture, db]
 
 *Design for hourglass persistence: SQLite first, with a clean path to Postgres later.*
 
-Status: **SQLite and Postgres both built.** Cycle 1: `Database` protocol, `connect(url)`, migration runner, schema and `TimerRepository`. Cycle 2 (2026-12-10): `PostgresDatabase` (psycopg 3), per-dialect migrations, `hourglass db init`. Config-file settings for Postgres remain ([[Postgres - config and existing databases]]). Work is tracked as dev items (see
+Status: **SQLite and Postgres both built.** Cycle 1: `Database` protocol, `connect(url)`, migration runner, schema and `TimerRepository`. Cycle 2 (2026-12-10): `PostgresDatabase` (psycopg 3), per-dialect migrations, `hourglass db init`. Then [[Postgres - config and existing databases]]: `[database] url/schema`, schema creation, `db migrate`, `db copy` and the `timer_log` view. Work is tracked as dev items (see
 [[#Work items]]).
 
 ## Goals
@@ -180,7 +180,7 @@ Build order:
 5. ✅ [[Schema and migration runner]]
 6. ✅ [[TimerRepository]]
 7. ✅ [[Postgres backend]] (cycle 2)
-8. [[Postgres - config and existing databases]] (cycle 2): `[database]` config, a dedicated Postgres schema for existing databases, `hourglass db init`. See [[cycle-2-plan]].
+8. ✅ [[Postgres - config and existing databases]] (cycle 2): `[database]` config, a dedicated Postgres schema for existing databases, `hourglass db init`. See [[cycle-2-plan]].
 
 ## Postgres (built 2026-12-10)
 
@@ -207,4 +207,20 @@ Build order:
   and the app's features end to end. Postgres runs only with `HOURGLASS_TEST_PG_URL` (`uv run
   --extra db pytest`). Each test gets its own uniquely named schema (`conftest.py` `pg_schema`),
   dropped afterwards, so only that schema is ever touched.
+
+## Config and existing databases (built 2026-12-10)
+
+- **Choosing:** `--db` > `HOURGLASS_DB_URL` > `[database] url` > the SQLite default
+  (`database_url(env, settings)`). Postgres is always opened in `[database] schema` (default
+  `hourglass`, a plain identifier); `open_database(url, settings=, schema=)`.
+- **`init_database()`** creates the configured schema (`CREATE SCHEMA IF NOT EXISTS`, which needs
+  CREATE on the database) and still refuses a schema with foreign tables.
+- **`pending_migrations()`** backs `db migrate --dry-run`. **`copy_database(source, target)`**
+  copies in dependency order through plain SQL (projects, tags, timers parents-first, segments, tag
+  links, templates, then `paused_by`), converting TEXT ↔ native types, in one target transaction;
+  the target is initialised first and must be empty.
+- **Migration 006** adds a `timer_log` view in both dialects (Postgres `text[]` tags; SQLite a
+  JSON list, `julianday` maths rounded to whole seconds).
+- **Secrets:** a password in `[database] url` is masked (and warned about) in `hourglass config`,
+  as in every error and in `db info`.
 

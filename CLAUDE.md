@@ -24,7 +24,7 @@ installed top-level as `timer` and `libs`. It's installed globally with `uv tool
 `~/.local/share/hourglass/hourglass.db` — point `HOURGLASS_DB_URL` at a scratch file when
 experimenting so the real history isn't touched.
 
-Settings (free vs pomodoro mode, focus/break lengths, long-break cycle, TUI theme) come from `app/config.py`: `[mode]`, `[timers]` and `[ui]` in
+Settings (free vs pomodoro mode, focus/break lengths, long-break cycle, TUI theme, heatmap thresholds, templates, database URL/schema) come from `app/config.py`: `[mode]`, `[timers]`, `[ui]`, `[activity]`, `[templates.*]` and `[database]` in
 `~/.config/hourglass/config.toml`, or `HOURGLASS_CONFIG`. `ops/tests/conftest.py` points
 `HOURGLASS_CONFIG` at a missing file for every test, so the real config never leaks into tests.
 

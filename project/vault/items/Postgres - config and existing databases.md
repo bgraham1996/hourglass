@@ -1,17 +1,33 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: Done
 Priority: 🟡
 Bucket: data
 Cycle: "2"
 DependsOn: "[[Postgres backend]]"
-StartDate: 
-EndDate: 
+StartDate: 2026-12-10
+EndDate: 2026-12-10
 tags: [db, config]
 ---
 # Summary
 Choose the database in `config.toml`, and point hourglass safely at an **existing Postgres database** that already has other tables and data, so other systems can join on hourglass's data. hourglass must never touch tables it doesn't own.
+
+# Outcome (2026-12-10)
+- **Config:** `[database] url` (`sqlite://` or `postgresql://`; None = unset, printed commented out) and `schema` (a plain identifier, default `hourglass`). The order is `--db` > `HOURGLASS_DB_URL` > `[database] url` > the SQLite default. `db info` says which one won.
+- **Namespacing:** Postgres is always used through `SET search_path` to the configured schema. `init_database()` creates it if missing and still refuses a schema holding other tables. The default, an `hourglass` schema, means `public` is never touched.
+- **Commands:**
+  - `db migrate [--dry-run]` (dry run prints the SQL)
+  - `db copy --to URL [--to-schema NAME]`, which initialises the target, refuses one that already has data, copies in one transaction and works in either direction
+  - `db info` reports a schema that doesn't exist yet
+- **Integration:** migration `006_timer_log` adds a read-only view, one row per timer with `running_seconds` and the tags, in both dialects. It's documented in the README with an example query.
+- **Secrets:** `hourglass config` masks a password in `[database] url` and prints a warning recommending `~/.pgpass`, `PGPASSWORD` or `PGSERVICE`. Errors and `db info` were already masked.
+- **Changed from the plan:** `db copy` sets the target up itself rather than requiring `db init` first, because `db init` only knows the configured schema. It's just as safe: `init`'s checks apply, and the target must be empty.
+- **Tests:**
+  - `ops/tests/test_database_config.py` (22): settings, precedence, masking, the configured SQLite URL, dry-run migrations, copying SQLite→SQLite plus SQLite→Postgres→SQLite with snapshot equality, a foreign schema refused, schema creation and default, and the view in both dialects.
+  - Two Postgres tests updated (v6, and the schema via config).
+  - Totals: 399 passed and 28 skipped without a server, 427 passed with one.
+- **End to end:** the 5-month seeded history copied into Postgres gives identical `hourglass activity` numbers on both backends.
 
 # Development Plan
 - [ ] **Config:** add a `[database]` section:

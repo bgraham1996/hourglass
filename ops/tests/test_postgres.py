@@ -94,10 +94,10 @@ def test_open_refuses_until_initialised(pg_url, pg_schema):
         open_database(pg_url, schema=pg_schema)
     db = connect(pg_url, schema=pg_schema)
     assert not is_initialised(db) and schema_tables(db) == []   # opening created nothing
-    assert [m.version for m in init_database(db)] == [5]
+    assert [m.version for m in init_database(db)] == [5, 6]
     info = database_info(db)
     assert (info.backend, info.schema, info.initialised, info.version, info.pending) == (
-        "postgres", pg_schema, True, 5, [])
+        "postgres", pg_schema, True, 6, [])
     db.close()
     open_database(pg_url, schema=pg_schema).close()            # now it opens
 
@@ -111,10 +111,14 @@ def test_init_refuses_someone_elses_schema(pg_url, pg_schema):
     db.close()
 
 
-def test_init_needs_an_existing_schema(pg_url):
-    db = connect(pg_url, schema="hg_test_does_not_exist")
+def test_init_needs_a_schema_to_use(pg_url):
+    """No configured schema and nothing usable on the search_path: refuse, create nothing."""
+    db = connect(pg_url)
+    db.execute("SET search_path TO hg_test_nowhere_at_all")
     with pytest.raises(DatabaseSetupError, match="no schema to use"):
         init_database(db)
+    assert db.query("SELECT to_regnamespace('hg_test_nowhere_at_all') IS NULL AS gone") == [
+        {"gone": True}]
     db.close()
 
 
@@ -197,12 +201,13 @@ def test_cli_db_info_on_sqlite(tmp_path):
     assert "up to date" in out.getvalue()
 
 
-def test_cli_db_on_postgres(pg_url, pg_schema):
+def test_cli_db_on_postgres(pg_url, pg_schema, isolated_config):
     import io
 
     from app.cli import main
 
-    url = f"{pg_url}{'&' if '?' in pg_url else '?'}options=-csearch_path%3D{pg_schema}"
+    isolated_config.write_text(f'[database]\nschema = "{pg_schema}"\n')
+    url = pg_url
 
     def run(*argv):
         out, err = io.StringIO(), io.StringIO()
@@ -212,7 +217,8 @@ def test_cli_db_on_postgres(pg_url, pg_schema):
     code, _, err = run("status")
     assert code == 1 and "run `hourglass db init`" in err
     assert f"schema    {pg_schema}" in run("db", "info")[1]
-    assert f"set up hourglass in schema '{pg_schema}': applied 005_baseline" in run("db", "init")[1]
+    assert (f"set up hourglass in schema '{pg_schema}': applied 005_baseline, 006_timer_log"
+            in run("db", "init")[1])
     assert "already set up" in run("db", "init")[1]
     assert "started  write" in run("start", "write", "-P", "HG")[1]
 
